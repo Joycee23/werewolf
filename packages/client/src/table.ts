@@ -1,3 +1,4 @@
+import { rolePortrait } from './figures.js';
 import type { AbilityInput, BallotView, ClientCommand, DeathReport, LivingView, NightStepView,
   PlayerId, PlayerView, PublicSeat, PublishedVote, TimelineEvent } from '@masoi/shared';
 import { emblem, glyph } from './art.js';
@@ -71,7 +72,8 @@ function tableSeats(view: LivingView, seats: readonly PublicSeat[], command: Com
       : seat.connected === false ? 'Mất kết nối' : 'Còn sống';
     const revealed = seat.revealedRole && roleName(seat.revealedRole);
     const name = el('span', { class: 'table-seat-name' }, seat.name);
-    const display = el('span', { class: 'table-seat-face' }, avatar(seat.name, seat.seat), name,
+    const display = el('span', { class: 'table-seat-face' }, seat.revealedRole
+      ? el('span', { class: 'avatar avatar-revealed', 'aria-hidden': 'true' }, rolePortrait(seat.revealedRole)) : avatar(seat.name, seat.seat), name,
       seat.status !== 'ALIVE' || seat.connected === false ? el('small', { class: 'seat-state' }, status) : null,
       seat.revealedRole ? el('small', { class: 'seat-reveal' }, emblem(seat.revealedRole), revealed) : null);
     const eligible = !!vote && !vote.ballot.locked && vote.candidates.includes(seat.id);
@@ -101,7 +103,7 @@ function roleCard(view: LivingView, ui: TableState): HTMLElement {
     glyph('flame'), el('strong', {}, 'Vai của bạn'), el('small', {}, 'Chạm để xem'));
   const front = el('span', { class: 'role-face role-front faction-' + view.self.faction,
     'aria-hidden': ui.roleOpen ? 'false' : 'true' },
-    emblem(view.self.role, view.self.faction), el('span', {}, el('strong', {}, roleName(view.self.role)),
+    rolePortrait(view.self.role, view.self.faction), el('span', {}, el('strong', {}, roleName(view.self.role)),
       el('small', {}, factions[view.self.faction])));
   const toggleRole = button(el('span', { class: 'role-flipper' }, back, front), () => {
     ui.roleOpen = !ui.roleOpen;
@@ -427,7 +429,7 @@ export function endScreen(
     heading('Vai của mọi người'),
     el('ul', { class: 'end-roles' }, ...roles.map((seat) => el('li', { class: 'parchment faction-' + seat.currentFaction,
       'data-key': seat.id, 'data-voice-seat': seat.id },
-      emblem(seat.effectiveRole, seat.currentFaction), el('strong', {}, seat.name), el('span', {}, roleName(seat.effectiveRole)),
+      rolePortrait(seat.effectiveRole, seat.currentFaction), el('strong', {}, seat.name), el('span', {}, roleName(seat.effectiveRole)),
       seat.baseRole !== seat.effectiveRole ? el('small', {}, 'Ban đầu · ' + roleName(seat.baseRole)) : null))),
     view.history && panel('Diễn biến trận đấu',
       el('ol', { class: 'event-list timeline' }, ...view.history.map((event) =>

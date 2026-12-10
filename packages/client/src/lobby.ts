@@ -1,3 +1,4 @@
+import { villagerFigure } from './figures.js';
 import { balanceScore, defaultSettings, MAX_ROOM_PLAYERS, PLAY_MODE_LABELS, ROLE_CATALOGUE, ROLE_IDS,
   roleCounts, V30_VOTING_DURATIONS } from '@masoi/shared';
 import type { ClientMessage, GameSettings, LobbyView, PlayMode, RoleId } from '@masoi/shared';
@@ -213,8 +214,7 @@ function roleRow(role: RoleId, { settings }: LobbyView, host: boolean, busy: boo
 }
 
 export function avatar(name: string, seat: number): HTMLElement {
-  const first = Array.from(name.trim())[0]?.toLocaleUpperCase('vi') ?? '?';
-  const badge = el('span', { class: 'avatar', 'aria-hidden': 'true' }, first);
+  const badge = el('span', { class: 'avatar', 'aria-hidden': 'true', title: name }, villagerFigure(seat));
   badge.dataset.color = String(seat % 6);
   return badge;
 }
