@@ -65,6 +65,7 @@ export function setupGame(input: CreateGameInput): GameState {
     record(state, { kind: 'INTERNAL' }, 'ROLE_ASSIGNED', { playerId: player.id, baseRole, effectiveRole });
     return player;
   });
+  for (const role of selected) RoleRegistry[role]?.onSetup?.(state);
   record(state, { kind: 'PUBLIC' }, 'GAME_STARTED');
   return state;
 }

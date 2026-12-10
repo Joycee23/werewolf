@@ -3,6 +3,7 @@ import { reject } from '../reject.js';
 import { isLiving, livingPlayers } from '../state.js';
 import type { GameState, PlayerState } from '../state.js';
 import type { RoleDefinition } from './registry.js';
+import { allWolfTargets } from './werewolf.js';
 
 function potions(state: GameState, player: PlayerState) {
   return state.night?.abilities.find((step) => step.playerId === player.id && step.id === 'POTIONS')?.input;
@@ -24,13 +25,13 @@ export const witch: RoleDefinition = {
     id: task.id, kind: 'WITCH', optional: true,
     healRemaining: player.roleState.usesRemaining.heal!,
     poisonRemaining: player.roleState.usesRemaining.poison!,
-    ...(state.settings.witchKnowsVictim ? { wolfTargets: [...state.night!.pack.targets] } : {}),
+    ...(state.settings.witchKnowsVictim ? { wolfTargets: allWolfTargets(state) } : {}),
     poisonTargets: livingPlayers(state).filter(({ id }) => id !== player.id).map(({ id }) => id),
   }),
   confirmAbility: (state, player, _task, { heal, poisonTargetId }) => {
     const uses = player.roleState.usesRemaining;
     const known = state.settings.witchKnowsVictim;
-    const targets = state.night!.pack.targets;
+    const targets = known ? allWolfTargets(state) : [];
     if (heal === undefined && poisonTargetId === undefined) {
       reject('INVALID_COMMAND', 'Hãy chọn ít nhất một bình hoặc bấm Bỏ qua.');
     }
@@ -56,7 +57,7 @@ export const witch: RoleDefinition = {
 
     const input: AbilityInput = {};
     if (heal !== undefined) {
-      // TODO(rules): Confirm spending a blind heal when the pack made no bite.
+      // D-07: blind healing spends the potion even if there was no bite.
       uses.heal = 0;
       input.heal = known ? { targetId: heal.targetId! } : {};
     }
@@ -77,7 +78,7 @@ export const witch: RoleDefinition = {
   },
   heals: (state, player, attack) => {
     const heal = potions(state, player)?.heal;
-    // TODO(rules): Define which target blind healing saves when milestone 2 adds multi-target wolf attacks.
+    // D-07: a blind heal applies only to the primary bite.
     return !!heal && attack.protectable && attack.cause === 'WOLF'
       && attack.victim === (heal.targetId ?? state.night!.pack.targets[0]);
   },

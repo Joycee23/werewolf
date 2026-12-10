@@ -18,13 +18,15 @@ export interface SeatInput {
 
 export interface AbilityInput {
   targetId?: PlayerId;
+  targetIds?: PlayerId[];
+  direction?: 'LEFT' | 'RIGHT';
   heal?: { targetId?: PlayerId };
   poisonTargetId?: PlayerId;
 }
 
 export type PlayerCommand =
   | { type: 'ANSWER_NOISE'; answer: number }
-  | { type: 'WOLF_PICK'; targetId: PlayerId }
+  | { type: 'WOLF_PICK'; targetId: PlayerId; extraTargetIds?: PlayerId[]; sacrificeCub?: boolean }
   | { type: 'WOLF_CONFIRM' }
   | { type: 'USE_ABILITY'; stepId: string; input: AbilityInput }
   | { type: 'SKIP_ABILITY'; stepId: string }
@@ -83,11 +85,31 @@ export interface TimelineEvent {
   [key: string]: unknown;
 }
 
-export interface PrivateResult {
+export type PrivateResult = {
   type: 'SEER_RESULT';
   round: number;
   targetId: PlayerId;
   result: 'WEREWOLF' | 'VAMPIRE' | 'NEITHER';
+} | {
+  type: 'WOLF_SEER_RESULT';
+  round: number;
+  targetId: PlayerId;
+  result: 'SEER' | 'NOT_SEER';
+} | {
+  type: 'CULT_RECRUITED';
+  round: number;
+  targetId: PlayerId;
+} | {
+  type: 'ROLE_NOTICE';
+  round: number;
+  message: string;
+};
+
+export interface PackOptions {
+  extraTargetLimit: number;
+  canSacrificeCub: boolean;
+  extraTargetIds: PlayerId[];
+  sacrificeCub: boolean;
 }
 
 export interface NoiseView {
@@ -101,8 +123,10 @@ export interface NoiseView {
 export type NightStepView =
   | { id: string; kind: 'WAITING'; waitingFor: string; message: string }
   | { id: string; kind: 'DONE' }
-  | { id: string; kind: 'WOLF_TARGET'; targets: PlayerId[]; selected: PlayerId | null; confirmed: boolean }
-  | { id: string; kind: 'SEER' | 'BODYGUARD'; targets: PlayerId[]; optional: boolean }
+  | { id: string; kind: 'WOLF_TARGET'; targets: PlayerId[]; selected: PlayerId | null; confirmed: boolean; options?: PackOptions }
+  | { id: string; kind: 'SEER' | 'BODYGUARD' | 'WOLF_SEER' | 'DOPPELGANGER' | 'VAMPIRE' | 'CULT_LEADER'; targets: PlayerId[]; optional: boolean }
+  | { id: string; kind: 'CUPID'; targets: PlayerId[]; targetCount: 2; optional: boolean }
+  | { id: string; kind: 'BIG_BAD_WOLF'; directions: Partial<Record<'LEFT' | 'RIGHT', PlayerId>>; optional: boolean }
   | {
     id: string;
     kind: 'WITCH';
@@ -151,6 +175,8 @@ export interface LivingView {
   wolfTeammates?: PlayerId[];
   loverId?: PlayerId;
   twinId?: PlayerId;
+  roleWarning?: { tone: 'RED'; message: string };
+  canRevealRole?: boolean;
   currentTask:
     | { kind: 'NIGHT'; noise: NoiseView; steps: NightStepView[] }
     | { kind: 'DISCUSSION'; canReady: boolean; ready: boolean }

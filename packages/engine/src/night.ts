@@ -2,9 +2,9 @@ import type { NightStepView, PlayerCommand } from '@masoi/shared';
 import { buildNoise } from './noise.js';
 import { reject } from './reject.js';
 import { RoleRegistry } from './roles/registry.js';
-import { isPackMember, packTargets, updatePack } from './roles/werewolf.js';
+import { allWolfTargets, isPackMember, packOptions, packTargets, updatePack } from './roles/werewolf.js';
 import type { AbilityTask, DeathEvent, GameState, NightDependency, PlayerState } from './state.js';
-import { deadlineAt, livingPlayers, record } from './state.js';
+import { deadlineAt, livingPlayers, record, roleNotice } from './state.js';
 
 export function startNight(state: GameState): void {
   state.phase = 'NIGHT';
@@ -14,19 +14,31 @@ export function startNight(state: GameState): void {
   state.vote = null;
   state.resolution = null;
   const living = livingPlayers(state);
-  for (const player of living) RoleRegistry[player.effectiveRole]?.onNightStart?.(state, player);
+  for (const player of living) {
+    if (player.pendingRoleNotice) {
+      roleNotice(state, player, player.pendingRoleNotice.message);
+      delete player.pendingRoleNotice;
+    }
+    RoleRegistry[player.effectiveRole]?.onNightStart?.(state, player);
+  }
   state.night = {
     noise: living.map((player) => buildNoise(state, player)),
     abilities: living.flatMap((player) => (RoleRegistry[player.effectiveRole]?.nightSteps?.(state, player) ?? [])
       .map((step) => ({ ...step, playerId: player.id, status: 'PENDING' }))),
     pack: {
       finalized: false, targets: [],
-      selections: living.filter(isPackMember).map(({ id }) => ({ playerId: id, target: null, confirmed: false })),
+      selections: living.filter((player) => isPackMember(state, player))
+        .map(({ id }) => ({ playerId: id, target: null, confirmed: false })),
     },
   };
   record(state, { kind: 'PUBLIC' }, 'NIGHT_STARTED');
   record(state, { kind: 'INTERNAL' }, 'NIGHT_TASKS_BUILT', { tasks: structuredClone(state.night) });
-  updatePack(state);
+  refreshNightTasks(state);
+}
+
+function abilityNeeded(state: GameState, task: AbilityTask): boolean {
+  const player = state.players.find(({ id }) => id === task.playerId)!;
+  return RoleRegistry[player.effectiveRole]?.abilityNeeded?.(state, player, task) ?? true;
 }
 
 function unmetDependency(state: GameState, task: AbilityTask): NightDependency | undefined {
@@ -34,7 +46,32 @@ function unmetDependency(state: GameState, task: AbilityTask): NightDependency |
   // Pack modifiers can wait for WOLF_PRIMARY and provide WOLF_TARGET for downstream roles.
   return task.dependsOn?.find(({ key }) =>
     ((key === 'WOLF_PRIMARY' || key === 'WOLF_TARGET') && !pack.finalized)
-    || abilities.some((step) => step.provides === key && step.status === 'PENDING'));
+    || abilities.some((step) => step.provides === key && step.status === 'PENDING' && abilityNeeded(state, step)));
+}
+
+function abilityPending(state: GameState, task: AbilityTask): boolean {
+  return task.status === 'PENDING' && (!!unmetDependency(state, task) || abilityNeeded(state, task));
+}
+
+export function refreshNightTasks(state: GameState): void {
+  const { abilities } = state.night!;
+  for (const task of abilities) {
+    if (task.status === 'PENDING' && !task.dependsOn?.length && !abilityNeeded(state, task)) {
+      task.status = 'CANCELLED';
+      record(state, { kind: 'INTERNAL' }, 'ABILITY_CANCELLED', { playerId: task.playerId, stepId: task.id });
+    }
+  }
+  updatePack(state);
+  for (const task of abilities) {
+    if (task.status !== 'DONE') continue;
+    const player = state.players.find(({ id }) => id === task.playerId)!;
+    const valid = RoleRegistry[player.effectiveRole]?.abilityStillValid;
+    if (player.status === 'ALIVE' && valid && !valid(state, player, task)) {
+      task.status = 'PENDING';
+      delete task.input;
+      record(state, { kind: 'INTERNAL' }, 'ABILITY_REOPENED', { playerId: task.playerId, stepId: task.id });
+    }
+  }
 }
 
 export function nightStepsFor(state: GameState, player: PlayerState): NightStepView[] {
@@ -42,13 +79,15 @@ export function nightStepsFor(state: GameState, player: PlayerState): NightStepV
   const views: NightStepView[] = [];
   const selection = pack.selections.find(({ playerId }) => playerId === player.id);
   if (selection) {
+    const options = pack.finalized ? undefined : packOptions(state, selection);
     views.push(pack.finalized ? { id: 'WOLF_TARGET', kind: 'DONE' } : {
       id: 'WOLF_TARGET', kind: 'WOLF_TARGET', targets: packTargets(state),
       selected: selection.target, confirmed: selection.confirmed,
+      ...(options ? { options } : {}),
     });
   }
   for (const task of abilities.filter(({ playerId }) => playerId === player.id)) {
-    if (task.status !== 'PENDING') {
+    if (!abilityPending(state, task)) {
       views.push({ id: task.id, kind: 'DONE' });
       continue;
     }
@@ -69,7 +108,7 @@ export function actOnAbility(
 ): void {
   const task = state.night!.abilities.find((task) => task.playerId === player.id && task.id === command.stepId);
   if (!task) reject('FORBIDDEN', 'Bạn không có thao tác này.');
-  if (task.status !== 'PENDING') reject('ALREADY_COMPLETED', 'Bạn đã hoàn tất thao tác này.');
+  if (!abilityPending(state, task)) reject('ALREADY_COMPLETED', 'Bạn đã hoàn tất thao tác này.');
   const dependency = unmetDependency(state, task);
   if (dependency) reject('DEPENDENCY_PENDING', dependency.message);
   if (command.type === 'SKIP_ABILITY') {
@@ -86,6 +125,7 @@ export function actOnAbility(
   record(state, { kind: 'INTERNAL' }, command.type, {
     playerId: player.id, stepId: task.id, ...(task.input ? { input: structuredClone(task.input) } : {}),
   });
+  refreshNightTasks(state);
 }
 
 export function updateNightAfterRemoval(state: GameState, player: PlayerState): void {
@@ -94,12 +134,11 @@ export function updateNightAfterRemoval(state: GameState, player: PlayerState): 
   for (const ability of night.abilities) {
     if (ability.playerId === player.id && ability.status === 'PENDING') ability.status = 'CANCELLED';
   }
-  updatePack(state);
+  refreshNightTasks(state);
 }
 
 export function expireNight(state: GameState): void {
   const night = state.night!;
-  updatePack(state, true);
   for (const task of night.noise) {
     if (!task.completed) {
       task.completed = true;
@@ -107,25 +146,29 @@ export function expireNight(state: GameState): void {
     }
   }
   for (const task of night.abilities) {
-    if (task.status === 'PENDING' && !task.required) {
+    if (task.status === 'PENDING' && (!task.required || task.timeout === 'SKIP')) {
       task.status = 'SKIPPED';
       record(state, { kind: 'INTERNAL' }, 'ABILITY_TIMED_OUT', { playerId: task.playerId, stepId: task.id });
     }
   }
+  updatePack(state, true);
   state.deadline = null;
 }
 
 export function nightIsComplete(state: GameState): boolean {
   const { pack, noise, abilities } = state.night!;
   return pack.finalized && noise.every((task) => task.completed)
-    && abilities.every((task) => task.status !== 'PENDING');
+    && abilities.every((task) => !abilityPending(state, task));
 }
 
 export function resolveNightAttacks(state: GameState): DeathEvent[] {
   const living = livingPlayers(state);
-  const attacks: DeathEvent[] = state.night!.pack.targets
+  const attacks: DeathEvent[] = allWolfTargets(state)
     .map((victim) => ({ victim, cause: 'WOLF', protectable: true }));
-  for (const player of living) {
+  const { sacrificeId } = state.night!.pack;
+  if (sacrificeId !== undefined) attacks.push({ victim: sacrificeId, cause: 'WOLF', protectable: false });
+  const attackOrder = (player: PlayerState) => RoleRegistry[player.effectiveRole]?.attackOrder ?? 10;
+  for (const player of [...living].sort((first, second) => attackOrder(first) - attackOrder(second))) {
     attacks.push(...(RoleRegistry[player.effectiveRole]?.nightAttacks?.(state, player) ?? []));
   }
 
@@ -141,6 +184,7 @@ export function resolveNightAttacks(state: GameState): DeathEvent[] {
     if (prevented) record(state, { kind: 'INTERNAL' }, 'ATTACK_PREVENTED', { attack });
     else deaths.push(attack);
   }
+  for (const player of living) RoleRegistry[player.effectiveRole]?.beforeNightDeaths?.(state, player);
   return deaths;
 }
 
@@ -151,6 +195,6 @@ export function deliverNightResults(state: GameState): void {
 export function nightPendingPlayers(state: GameState): PlayerState[] {
   const { pack, noise, abilities } = state.night!;
   return livingPlayers(state).filter(({ id }) => noise.some((task) => task.playerId === id && !task.completed)
-    || abilities.some((task) => task.playerId === id && task.status === 'PENDING')
+    || abilities.some((task) => task.playerId === id && abilityPending(state, task))
     || (!pack.finalized && pack.selections.some((pick) => pick.playerId === id)));
 }

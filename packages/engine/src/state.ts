@@ -30,6 +30,8 @@ export interface PlayerState {
   doomed: boolean;
   revealedMayor: boolean;
   revealedRole?: RoleId;
+  pendingRoleNotice?: { role: RoleId; faction: Faction; message: string };
+  packStartsRound?: number;
 }
 
 export type DeathCause =
@@ -72,6 +74,7 @@ export interface NightDependency {
 export interface NightStep {
   id: string;
   required: boolean;
+  timeout?: 'SKIP';
   dependsOn?: NightDependency[];
   provides?: string;
 }
@@ -86,12 +89,14 @@ export interface PackSelection {
   playerId: PlayerId;
   target: PlayerId | null;
   confirmed: boolean;
+  extraTargetIds?: PlayerId[];
+  sacrificeCub?: boolean;
 }
 
 export interface NightState {
   noise: NoiseTask[];
   abilities: AbilityTask[];
-  pack: { finalized: boolean; targets: PlayerId[]; selections: PackSelection[] };
+  pack: { finalized: boolean; targets: PlayerId[]; selections: PackSelection[]; sacrificeId?: PlayerId };
 }
 
 export interface Ballot<T> {
@@ -106,6 +111,7 @@ export interface VoteState {
   ballots: Ballot<PlayerId | null>[];
   judgment: { candidateId: PlayerId; ballots: Ballot<JudgmentChoice>[] }[];
   frozen: boolean;
+  frozenWeights?: Record<PlayerId, number>;
 }
 
 export type Visibility =
@@ -134,6 +140,7 @@ export interface GameState {
   reports: DeathReport[];
   publishedVotes: PublishedVote[];
   victory: { checkpoint: Checkpoint; winners: Winner[] } | null;
+  packBonusRound?: number;
   log: GameEvent[];
 }
 
@@ -149,6 +156,15 @@ export function record(
   state: GameState, visibility: Visibility, type: string, details: Record<string, unknown> = {},
 ): void {
   state.log.push({ visibility, entry: { ...details, type, at: state.now, round: state.round } });
+}
+
+export function privateResult(state: GameState, player: PlayerState, result: PrivateResult): void {
+  player.privateResults.push(result);
+  record(state, { kind: 'PLAYER_PRIVATE', playerIds: [player.id] }, result.type, result);
+}
+
+export function roleNotice(state: GameState, player: PlayerState, message: string): void {
+  privateResult(state, player, { type: 'ROLE_NOTICE', round: state.round, message });
 }
 
 export function deadlineAt(state: GameState, seconds: number | null): number | null {

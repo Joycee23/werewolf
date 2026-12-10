@@ -3,6 +3,7 @@ import type {
 } from '@masoi/shared';
 import { deathPromptTargets } from './death.js';
 import { nightPendingPlayers, nightStepsFor } from './night.js';
+import { RoleRegistry } from './roles/registry.js';
 import { isPackMember } from './roles/werewolf.js';
 import type { GameState, PlayerState } from './state.js';
 import { livingPlayers } from './state.js';
@@ -82,7 +83,9 @@ function projectView(state: GameState, viewer: ViewerId): PlayerView {
     return {
       kind: 'GAME_END', gameId, round, checkpoint, winners,
       roles: state.players.map((seat) => ({
-        ...publicSeat(seat), baseRole: seat.baseRole, effectiveRole: seat.effectiveRole, currentFaction: seat.currentFaction,
+        ...publicSeat(seat),
+        baseRole: seat.id === viewer && RoleRegistry[seat.baseRole]?.hideBaseRoleFromSelf ? seat.effectiveRole : seat.baseRole,
+        effectiveRole: seat.effectiveRole, currentFaction: seat.currentFaction,
       })),
       ...(state.settings.showHistory ? { history: historyFor(state, viewer) } : {}),
     };
@@ -107,20 +110,24 @@ function projectView(state: GameState, viewer: ViewerId): PlayerView {
     return { kind: 'DEAD_SCREEN' };
   }
 
+  const role = player.pendingRoleNotice?.role ?? player.effectiveRole;
+  const definition = RoleRegistry[role];
   return {
     kind: 'PLAYER', gameId, round, phase, deadline,
-    self: { id: player.id, role: player.effectiveRole, faction: player.currentFaction },
+    self: { id: player.id, role, faction: player.pendingRoleNotice?.faction ?? player.currentFaction },
     seats: state.players.map((seat) => ({
       ...publicSeat(seat), ...(seat.revealedRole !== undefined ? { revealedRole: seat.revealedRole } : {}),
     })),
     reports: state.reports,
     votes: state.publishedVotes,
     privateResults: player.privateResults,
-    ...(isPackMember(player) ? {
-      wolfTeammates: livingPlayers(state).filter((other) => isPackMember(other) && other.id !== viewer).map(({ id }) => id),
+    ...(isPackMember(state, player) ? {
+      wolfTeammates: livingPlayers(state).filter((other) => isPackMember(state, other) && other.id !== viewer).map(({ id }) => id),
     } : {}),
     ...(player.loverId !== null ? { loverId: player.loverId } : {}),
     ...(player.twinId !== null ? { twinId: player.twinId } : {}),
+    ...(definition?.roleWarning ? { roleWarning: { tone: 'RED', message: definition.roleWarning } } : {}),
+    ...(definition?.vote?.canReveal?.(player, state) ? { canRevealRole: true } : {}),
     currentTask: currentTask(state, player),
   };
 }

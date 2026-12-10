@@ -1,5 +1,6 @@
 import type { PublicDeath } from '@masoi/shared';
 import { reject } from './reject.js';
+import { enqueueLoverDeath } from './relationships.js';
 import { RoleRegistry } from './roles/registry.js';
 import type { DeathEvent, GameState } from './state.js';
 import { deadlineAt, isLiving, livingPlayers, record } from './state.js';
@@ -23,9 +24,7 @@ export function drainDeathQueue(state: GameState): void {
     resolution.deaths.push(death);
     record(state, { kind: 'INTERNAL' }, 'DEATH', { victimId: death.victim, death });
 
-    if (victim.loverId !== null && isLiving(state, victim.loverId)) {
-      state.deathQueue.push({ victim: victim.loverId, cause: 'LOVER', source: victim.id, protectable: false });
-    }
+    enqueueLoverDeath(state, victim);
     for (const player of livingPlayers(state)) {
       RoleRegistry[player.effectiveRole]?.onAnyDeath?.(state, player, death);
     }

@@ -2,12 +2,12 @@ import type { Command, RejectCode } from '@masoi/shared';
 import { answerDeathPrompt, beginDeathResolution, publishDeaths } from './death.js';
 import { removePlayer, setConnected } from './host.js';
 import {
-  actOnAbility, deliverNightResults, expireNight, nightIsComplete, resolveNightAttacks, startNight,
+  actOnAbility, deliverNightResults, expireNight, nightIsComplete, refreshNightTasks, resolveNightAttacks, startNight,
 } from './night.js';
 import { answerNoise } from './noise.js';
 import { reject, RuleRejection } from './reject.js';
 import { RoleRegistry } from './roles/registry.js';
-import { actForPack, updatePack } from './roles/werewolf.js';
+import { actForPack } from './roles/werewolf.js';
 import type { CreateGameInput } from './setup.js';
 import { setupGame } from './setup.js';
 import type { GameEvent, GameState, Phase } from './state.js';
@@ -120,7 +120,7 @@ function dispatch(state: GameState, command: Command): void {
     case 'WOLF_CONFIRM':
       requirePhase(state, 'NIGHT');
       actForPack(state, player, command);
-      return updatePack(state);
+      return refreshNightTasks(state);
     case 'USE_ABILITY':
     case 'SKIP_ABILITY':
       requirePhase(state, 'NIGHT');

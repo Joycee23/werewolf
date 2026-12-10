@@ -32,14 +32,16 @@ describe('setup, atomicity and persistence', () => {
     expect(createGame(input)).toMatchObject({ ok: false, error: 'INVALID_SETUP' });
   });
 
-  it('names a role when setup rejects the role or a reachable Drunk pick', () => {
+  it('rejects invalid role IDs and allows the newly implemented Mayor and Drunk pool picks', () => {
     expect(createGame(lobby({ ...village, WEREWOLF_EXTRA: 1 } as RoleCounts)))
       .toMatchObject({ ok: false, error: 'INVALID_SETUP' });
     expect(createGame(lobby(roleCounts({ WEREWOLF: 1, MAYOR: 1, VILLAGER: 3 }))))
-      .toEqual({ ok: false, error: 'UNIMPLEMENTED_ROLE', message: 'Vai Thị Trưởng chưa được hỗ trợ.' });
+      .toMatchObject({ ok: true });
     const input = lobby(roleCounts({ WEREWOLF: 1, DRUNK: 1, VILLAGER: 3 }));
     input.settings.drunkPool = ['WEREWOLF', 'VAMPIRE'];
-    expect(createGame(input)).toEqual({ ok: false, error: 'UNIMPLEMENTED_ROLE', message: 'Vai Ma Cà Rồng chưa được hỗ trợ.' });
+    expect(createGame(input)).toMatchObject({ ok: true });
+    input.settings.drunkPool = ['TWINS'];
+    expect(createGame(input)).toMatchObject({ ok: false, error: 'INVALID_SETUP' });
   });
 
   it('uses ordered seats, counts bots and produces identical seeded state', () => {

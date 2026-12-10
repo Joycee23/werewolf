@@ -1,4 +1,4 @@
-import { drainDeathQueue } from './death.js';
+import { answerDeathPrompt } from './death.js';
 import { updateNightAfterRemoval } from './night.js';
 import { reject } from './reject.js';
 import type { GameState } from './state.js';
@@ -21,10 +21,9 @@ export function removePlayer(state: GameState, playerId: string): void {
   }
   if (state.resolution?.prompt && (ownsPrompt || !state.players.some(({ status }) => status === 'ALIVE'))) {
     const { playerId: promptOwner } = state.resolution.prompt;
-    state.resolution.prompt = null;
-    state.deadline = null;
     record(state, { kind: 'INTERNAL' }, 'DEATH_PROMPT_CANCELLED', { playerId: promptOwner });
-    drainDeathQueue(state);
+    // Decline the shot while completing automatic effects of the confirmed death.
+    answerDeathPrompt(state, promptOwner, null);
   }
 }
 

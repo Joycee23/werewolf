@@ -51,7 +51,8 @@ function canAbstain(state: GameState, player: PlayerState): boolean {
 }
 
 function voteWeight(state: GameState, player: PlayerState): number {
-  return RoleRegistry[player.effectiveRole]?.vote?.weight?.(player, state) ?? 1;
+  return state.vote?.frozenWeights?.[player.id]
+    ?? RoleRegistry[player.effectiveRole]?.vote?.weight?.(player, state) ?? 1;
 }
 
 export function canChangeVote(state: GameState): boolean {
@@ -122,6 +123,7 @@ export function voteIsComplete(state: GameState): boolean {
 
 export function expireVote(state: GameState): void {
   state.vote!.frozen = true;
+  state.vote!.frozenWeights = Object.fromEntries(livingPlayers(state).map((player) => [player.id, voteWeight(state, player)]));
   state.deadline = null;
   record(state, { kind: 'PUBLIC' }, 'VOTE_TIMED_OUT', { stage: state.vote!.stage });
 }

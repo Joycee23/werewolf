@@ -5,7 +5,7 @@ import {
 } from '@masoi/shared';
 
 describe('catalogue, configuration and lobby presets', () => {
-  it('catalogues 20 roles and Villager with source metadata', () => {
+  it('catalogues 21 roles with source metadata', () => {
     expect(ROLE_IDS).toHaveLength(21);
     expect(ROLE_CATALOGUE.WEREWOLF).toEqual({
       nameVi: 'Ma Sói', nameEn: 'Werewolf', baseFaction: 'WEREWOLF', strength: -6, noiseLevel: 10, singleton: false,
@@ -61,4 +61,19 @@ describe('catalogue, configuration and lobby presets', () => {
     expect(balanceScore({ WEREWOLF: 2, SEER: 1, WITCH: 1, VILLAGER: 3 })).toBe(2);
     expect(balanceScore({ DRUNK: 1 })).toBe(1);
   });
+});
+
+it('uses the exact milestone lineups and adds a wolf per four extra seats above 16', () => {
+  expect(presetFor(4)).toEqual(roleCounts({ WEREWOLF: 1, SEER: 1, VILLAGER: 2 }));
+  expect(presetFor(5)).toEqual(roleCounts({ WEREWOLF: 1, SEER: 1, CURSED: 1, VILLAGER: 2 }));
+  expect(presetFor(6)).toEqual(roleCounts({ WEREWOLF: 2, SEER: 1, BODYGUARD: 1, VILLAGER: 2 }));
+  expect(presetFor(8)).toEqual(roleCounts({ WEREWOLF: 2, SEER: 1, WITCH: 1, HUNTER: 1, CUPID: 1, VILLAGER: 2 }));
+  expect(presetFor(10)).toEqual(roleCounts({ WEREWOLF: 2, WOLF_CUB: 1, SEER: 1, BODYGUARD: 1, WITCH: 1, HUNTER: 1, IDIOT: 1, VILLAGER: 2 }));
+  expect(presetFor(12)).toEqual(roleCounts({ WEREWOLF: 3, WOLF_SEER: 1, SEER: 1, BODYGUARD: 1, WITCH: 1, HUNTER: 1, CUPID: 1, MAYOR: 1, TANNER: 1, VILLAGER: 1 }));
+  const large = roleCounts({ WEREWOLF: 3, BIG_BAD_WOLF: 1, SEER: 1, BODYGUARD: 1, WITCH: 1, HUNTER: 1,
+    CUPID: 1, TWINS: 2, TOUGH_GUY: 1, PRINCE: 1, MAYOR: 1, VAMPIRE: 1, VILLAGER: 1 });
+  expect(presetFor(16)).toEqual(large);
+  expect(presetFor(19)).toEqual({ ...large, VILLAGER: 4 });
+  expect(presetFor(20)).toEqual({ ...large, WEREWOLF: 4, VILLAGER: 4 });
+  expect(presetFor(25)).toEqual({ ...large, WEREWOLF: 5, VILLAGER: 8 });
 });
