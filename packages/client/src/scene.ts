@@ -317,22 +317,35 @@ export class VillageScene {
         const progress = fraction(t * .17 + k / 5 + i * .137);
         ctx.globalAlpha = day * .35 * Math.sin(progress * Math.PI);
         ctx.fillStyle = '#ebded4';
-        disc(ctx, x + offset + flip * 15 * scale + progress ** 1.35 * 26, y - 55 * scale - progress * 34, scale * (2 + progress * 9));
+        disc(ctx, x + offset + progress ** 1.35 * 26, y - 66 * scale - progress * 34, scale * (2 + progress * 9));
       }
       if (day > .99) continue;
-      for (const [j, windowX] of [-23, 9].entries()) {
+      const lantern = Math.max(dusk, night) * .9;
+      if (lantern > .01) {
+        const lx = x + offset + 34 * scale * flip;
+        const ly = y - 33 * scale;
+        const glow = ctx.createRadialGradient(lx, ly, 0, lx, ly, 16 * scale);
+        glow.addColorStop(0, '#ffb86acc');
+        glow.addColorStop(1, '#ff8a4a00');
+        ctx.globalAlpha = lantern * (.85 + .15 * Math.sin(t * 3 + i));
+        ctx.fillStyle = glow;
+        disc(ctx, lx, ly, 16 * scale);
+        ctx.fillStyle = '#ffd08a';
+        disc(ctx, lx, ly, 2.2 * scale);
+      }
+      for (const [j, windowX] of [-20, 9].entries()) {
         const rank = ((total - 1) * (i * 2 + j) + 3) % total;
         const remaining = 1 - ease((nightAge - 4 - rank * 1.32) / .46);
         const twilightLight = dawn ? dusk * remaining * .55 : dusk * ease((dusk - rank / total * .57) * 3.6);
         const alpha = twilightLight + night * remaining;
         if (alpha < .01) continue;
         const wx = x + offset + windowX * scale * flip;
-        const wy = y - 19 * scale;
+        const wy = y - 28 * scale;
         ctx.globalAlpha = alpha;
         ctx.fillStyle = '#f9b267';
-        ctx.fillRect(wx, wy, 9 * scale * flip, 8 * scale);
+        ctx.fillRect(wx, wy, 10 * scale * flip, 8 * scale);
         ctx.fillStyle = '#ffe5a4';
-        ctx.fillRect(wx + 4 * scale * flip, wy, scale * flip, 8 * scale);
+        ctx.fillRect(wx + 4.5 * scale * flip, wy, scale * flip, 8 * scale);
       }
     }
     ctx.globalAlpha = 1;

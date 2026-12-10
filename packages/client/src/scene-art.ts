@@ -1,3 +1,8 @@
+// Làng Sương Mù — a highland village in a karst valley: stilt houses with thatched roofs,
+// rice terraces on the slopes, a banyan by the campfire, bamboo framing the foreground.
+// All art is drawn here in code. Static layers are cached by scene.ts; animated parts
+// (clouds, smoke, windows, lanterns, fog, wolves, fire) are painted per frame there.
+
 export type Light = 'DAY' | 'DUSK' | 'NIGHT';
 export type Brush = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -14,213 +19,409 @@ function shape(ctx: Brush, color: string, ...points: [number, number][]): void {
   ctx.fillStyle = color;
   ctx.beginPath();
   for (const [x, y] of points) ctx.lineTo(x, y);
+  ctx.closePath();
   ctx.fill();
 }
 
-const palette = {
+interface Palette {
+  sky: [string, string, string, string];
+  karst: [string, string]; karstLight: string; mist: string;
+  slope: [string, string]; terrace: [string, string, string]; terraceEdge: string; water: string;
+  plateau: string; path: string; foreground: string; bamboo: [string, string]; leaf: string;
+  wood: string; woodDark: string; wall: [string, string, string]; thatch: [string, string, string];
+  thatchLine: string; glass: string; shade: string; banyan: [string, string, string]; trunk: string;
+}
+
+const palette: Record<Light, Palette> = {
   DAY: {
-    sky: ['#70b1ce', '#cce3d5', '#f9d195'], mountain: ['#698fa4', '#4c7d88', '#315d66'],
-    pine: ['#537a7c', '#365f65', '#224b4c'], valley: '#577b62', foreground: '#284e46',
-    field: ['#a7a56b', '#819351', '#bc9e65'], track: '#c0a389', wood: '#594c38',
-    walls: ['#e5b076', '#d98d72', '#9cb6a7', '#e2c688'], roof: ['#865947', '#5d5b58', '#52686b'],
-    shade: '#493e3c42', trim: '#ffe2b995', glass: '#445a5b', linen: ['#f4dea9', '#ba6857', '#e4b4a0'],
+    sky: ['#6fa9c9', '#a7cfdc', '#e3ecdc', '#f6e7c4'],
+    karst: ['#9bb7bd', '#7c9ea3'], karstLight: '#c4d6d4', mist: '#eef3eb',
+    slope: ['#6f9a6a', '#5d8a5b'], terrace: ['#b6c96a', '#93b255', '#cdd385'], terraceEdge: '#e9edc1', water: '#cfe6e8',
+    plateau: '#79a15e', path: '#d2b98b', foreground: '#2f5a3f', bamboo: ['#4f7d45', '#3d6a3a'], leaf: '#5f8f4a',
+    wood: '#7a5538', woodDark: '#5a3d28', wall: ['#c9a56f', '#b88d5c', '#d4b47e'], thatch: ['#c8984f', '#b4833f', '#d6ab62'],
+    thatchLine: '#8f6530', glass: '#4b3a2c', shade: '#2f402a3a', banyan: ['#4f7f45', '#3f6c3b', '#6a9a52'], trunk: '#6d5440',
   },
   DUSK: {
-    sky: ['#424568', '#bd747b', '#f6ad77'], mountain: ['#686783', '#4e566f', '#354b5e'],
-    pine: ['#53586f', '#3c4b60', '#2b4254'], valley: '#505e56', foreground: '#243c43',
-    field: ['#777253', '#647355', '#8b735c'], track: '#998071', wood: '#514744',
-    walls: ['#ba896c', '#aa786c', '#789395', '#ac9676'], roof: ['#684c51', '#514b59', '#465360'],
-    shade: '#272f444f', trim: '#f7c6a076', glass: '#54454b', linen: ['#d4b086', '#9c6864', '#cc9381'],
+    sky: ['#2d335c', '#7d5378', '#d87e6f', '#f5b278'],
+    karst: ['#7b6c88', '#5d5a77'], karstLight: '#b08a96', mist: '#e9c4b8',
+    slope: ['#4d5a5e', '#434f55'], terrace: ['#8a7a5d', '#6f6b52', '#a08667'], terraceEdge: '#e8b493', water: '#e9a98a',
+    plateau: '#4f5a4c', path: '#a98a74', foreground: '#1f2c33', bamboo: ['#33433f', '#2a3936'], leaf: '#3d4e46',
+    wood: '#5b4038', woodDark: '#422e2b', wall: ['#9a7564', '#8a6858', '#a8826b'], thatch: ['#946c52', '#82604a', '#a77b5b'],
+    thatchLine: '#5e4237', glass: '#3a2a2c', shade: '#1b1f3248', banyan: ['#3a4740', '#303d38', '#4a5848'], trunk: '#4a3a36',
   },
   NIGHT: {
-    sky: ['#0b142d', '#182a49', '#45526e'], mountain: ['#344563', '#233953', '#1b2e47'],
-    pine: ['#293a56', '#21334c', '#17283f'], valley: '#273b48', foreground: '#142932',
-    field: ['#3b4b4d', '#30494b', '#444d53'], track: '#4b4e5a', wood: '#2e3b45',
-    walls: ['#655b60', '#574e5d', '#455e69', '#626065'], roof: ['#3e374a', '#303b4e', '#34495b'],
-    shade: '#0d1a3060', trim: '#a1a9ae42', glass: '#17283b', linen: ['#6e7880', '#6c565e', '#7d6572'],
+    sky: ['#070d24', '#0f1c3d', '#1d2e55', '#33466c'],
+    karst: ['#26365a', '#1c2b4b'], karstLight: '#3c5178', mist: '#9fb3cf',
+    slope: ['#1c2c45', '#17263d'], terrace: ['#233650', '#1d2f48', '#29405a'], terraceEdge: '#5c7598', water: '#6f89b0',
+    plateau: '#1a2b3d', path: '#3a4558', foreground: '#0a1522', bamboo: ['#12202e', '#0e1a26'], leaf: '#152536',
+    wood: '#2b2a35', woodDark: '#1f1f2a', wall: ['#3a3846', '#34323f', '#403d4b'], thatch: ['#3c3646', '#36303f', '#463f50'],
+    thatchLine: '#25222f', glass: '#151826', shade: '#05091a66', banyan: ['#142235', '#101c2c', '#1a2b40'], trunk: '#241f2a',
   },
 };
 
 export interface House { x: number; y: number; scale: number; color: number; flip: number }
 export type Ridge = (x: number) => number;
-export const ridges = [
-  (x: number) => .52 + .05 * Math.sin(x * 8 + 1) - .18 * Math.exp(-((x - .18) ** 2) / .018),
-  (x: number) => .63 + .04 * Math.sin(x * 9 + 4) - .19 * Math.exp(-((x - .79) ** 2) / .022),
-  (x: number) => .68 + .034 * Math.sin(x * 9 - 1) + .022 * Math.cos(x * 18),
-  (x: number) => .91 + .032 * Math.cos(x * 8 + 3) - .045 * Math.cos(x * 15),
+
+// Ground lines as a fraction of height. [0] far karst base, [1] terraced slope (wolf ridge peak near 0.79),
+// [2] village plateau, [3] foreground.
+export const ridges: Ridge[] = [
+  (x: number) => .56 + .02 * Math.sin(x * 7 + 1),
+  (x: number) => .64 + .035 * Math.sin(x * 6 + 4) - .17 * Math.exp(-((x - .79) ** 2) / .02) - .08 * Math.exp(-((x - .12) ** 2) / .03),
+  (x: number) => .70 + .022 * Math.sin(x * 9 - 1) + .014 * Math.cos(x * 17),
+  (x: number) => .93 + .03 * Math.cos(x * 7 + 3) - .04 * Math.cos(x * 13),
 ];
 
 export function sky(ctx: Brush, w: number, h: number, light: Light): void {
-  const colors = palette[light].sky;
-  const wash = ctx.createLinearGradient(0, 0, 0, h * .72);
-  wash.addColorStop(0, colors[0]!);
-  wash.addColorStop(.54, colors[1]!);
-  wash.addColorStop(1, colors[2]!);
+  const [top, upper, lower, horizon] = palette[light].sky;
+  const wash = ctx.createLinearGradient(0, 0, 0, h * .66);
+  wash.addColorStop(0, top);
+  wash.addColorStop(.42, upper);
+  wash.addColorStop(.78, lower);
+  wash.addColorStop(1, horizon);
   ctx.fillStyle = wash;
   ctx.fillRect(0, 0, w, h);
   if (light === 'DUSK') {
-    const glow = ctx.createRadialGradient(w * .72, h * .46, 0, w * .72, h * .46, Math.max(w * .48, h * .36));
-    glow.addColorStop(0, '#ffc98bbf');
-    glow.addColorStop(1, '#ff9b7600');
+    const glow = ctx.createRadialGradient(w * .74, h * .5, 0, w * .74, h * .5, Math.max(w * .55, h * .45));
+    glow.addColorStop(0, '#ffd29acc');
+    glow.addColorStop(.4, '#f3926f55');
+    glow.addColorStop(1, '#f3926f00');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, w, h);
   }
+  if (light === 'NIGHT') {
+    // A faint band of the Milky Way, baked into the sky layer.
+    ctx.save();
+    ctx.translate(w * .5, h * .2);
+    ctx.rotate(-.32);
+    const band = ctx.createLinearGradient(0, -h * .09, 0, h * .09);
+    band.addColorStop(0, '#9fb6ff00');
+    band.addColorStop(.5, '#9fb6ff1c');
+    band.addColorStop(1, '#9fb6ff00');
+    ctx.fillStyle = band;
+    ctx.fillRect(-w, -h * .09, w * 2, h * .18);
+    ctx.fillStyle = '#e8eeff';
+    for (let i = 0; i < 260; i++) {
+      ctx.globalAlpha = .1 + random(i + 900) * .35;
+      const x = (random(i + 500) - .5) * w * 1.6;
+      const y = (random(i + 700) - .5) * h * .16 * (1 + random(i) * .6);
+      ctx.fillRect(x, y, .9, .9);
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
 }
 
-function ground(ctx: Brush, w: number, h: number, ridge: Ridge, color: string): void {
+function ground(ctx: Brush, w: number, h: number, ridge: Ridge, color: string | CanvasGradient): void {
   ctx.fillStyle = color;
   ctx.beginPath();
   ctx.moveTo(-24, h + 1);
   for (let i = -2; i <= 82; i++) ctx.lineTo(w * i / 80, h * ridge(i / 80));
   ctx.lineTo(w + 24, h + 1);
+  ctx.closePath();
   ctx.fill();
 }
 
-function pine(ctx: Brush, x: number, y: number, size: number, seed: number): void {
-  const lean = (random(seed) - .5) * size * .21;
-  ctx.moveTo(x - size * .04, y + 2);
-  ctx.lineTo(x - size * .04, y - size * .19);
-  for (let i = 0; i < 4; i++) {
-    const spread = size * (.25 - i * .046);
-    const level = y - size * (.16 + i * .18);
-    const center = x + lean * i / 4;
-    ctx.lineTo(center - spread, level);
-    ctx.quadraticCurveTo(center - spread * .46, level - size * .08, center - spread * .35, level - size * .205);
-  }
-  ctx.lineTo(x + lean, y - size);
-  for (let i = 3; i >= 0; i--) {
-    const spread = size * (.25 - i * .046);
-    const level = y - size * (.16 + i * .18);
-    const center = x + lean * i / 4;
-    ctx.quadraticCurveTo(center + spread * .5, level - size * .10, center + spread, level);
-    ctx.lineTo(center + spread * .36, level - size * .025);
-  }
-  ctx.lineTo(x + size * .05, y + 2);
+// Limestone karst towers: steep sides, rounded shoulders, a lit face toward the sky.
+function karst(ctx: Brush, x: number, base: number, width: number, height: number, seed: number, p: Palette, shadeIndex: 0 | 1): void {
+  const top = base - height;
+  const lean = (random(seed) - .5) * width * .3;
+  ctx.fillStyle = p.karst[shadeIndex];
+  ctx.beginPath();
+  ctx.moveTo(x - width * .62, base);
+  ctx.bezierCurveTo(x - width * .58, base - height * .45, x - width * .55 + lean, top + height * .12, x - width * .22 + lean, top + height * .02);
+  ctx.bezierCurveTo(x - width * .05 + lean, top - height * .04, x + width * .2 + lean, top - height * .02, x + width * .34 + lean, top + height * .1);
+  ctx.bezierCurveTo(x + width * .52, top + height * .3, x + width * .56, base - height * .4, x + width * .64, base);
   ctx.closePath();
+  ctx.fill();
+  // Lit flank.
+  ctx.fillStyle = p.karstLight;
+  ctx.globalAlpha = .35;
+  ctx.beginPath();
+  ctx.moveTo(x - width * .22 + lean, top + height * .02);
+  ctx.bezierCurveTo(x - width * .05 + lean, top - height * .04, x + width * .1 + lean, top, x + width * .02 + lean, top + height * .2);
+  ctx.bezierCurveTo(x - width * .12, top + height * .5, x - width * .3, base - height * .25, x - width * .4, base);
+  ctx.lineTo(x - width * .55, base);
+  ctx.bezierCurveTo(x - width * .55 + lean, top + height * .2, x - width * .4 + lean, top + height * .06, x - width * .22 + lean, top + height * .02);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  // Scrub on the tops.
+  ctx.fillStyle = p.slope[1];
+  ctx.globalAlpha = .55;
+  for (let i = 0; i < 6; i++) {
+    disc(ctx, x - width * .18 + lean + random(seed + i) * width * .45, top + height * (.02 + random(seed + i + 9) * .08), width * (.03 + random(seed + i + 4) * .03));
+  }
+  ctx.globalAlpha = 1;
+}
+
+function mistBand(ctx: Brush, w: number, y: number, thickness: number, color: string, alpha: number): void {
+  const band = ctx.createLinearGradient(0, y - thickness, 0, y + thickness);
+  band.addColorStop(0, color + '00');
+  band.addColorStop(.5, color + Math.round(alpha * 255).toString(16).padStart(2, '0'));
+  band.addColorStop(1, color + '00');
+  ctx.fillStyle = band;
+  ctx.fillRect(-24, y - thickness, w + 48, thickness * 2);
+}
+
+function bambooClump(ctx: Brush, x: number, y: number, size: number, dir: 1 | -1, p: Palette, seed: number): void {
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 7; i++) {
+    const bend = dir * (.15 + random(seed + i) * .35) * size;
+    const height = size * (.75 + random(seed + i + 20) * .5);
+    const sx = x + (i - 3) * size * .045;
+    ctx.strokeStyle = p.bamboo[i % 2]!;
+    ctx.lineWidth = Math.max(2, size * .028);
+    ctx.beginPath();
+    ctx.moveTo(sx, y);
+    ctx.quadraticCurveTo(sx + bend * .2, y - height * .6, sx + bend, y - height);
+    ctx.stroke();
+    // Leaf sprays along the upper stalk.
+    ctx.fillStyle = p.leaf;
+    for (let k = 0; k < 5; k++) {
+      const t = .45 + k * .12;
+      const lx = sx + bend * t * t;
+      const ly = y - height * t;
+      for (const side of [-1, 1]) {
+        const len = size * (.1 + random(seed + i * 7 + k) * .06);
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.quadraticCurveTo(lx + side * len * .6, ly - len * .25, lx + side * len, ly + len * .15);
+        ctx.quadraticCurveTo(lx + side * len * .5, ly + len * .05, lx, ly);
+        ctx.fill();
+      }
+    }
+  }
+}
+
+function bananaPlant(ctx: Brush, x: number, y: number, size: number, p: Palette, seed: number): void {
+  ctx.fillStyle = p.bamboo[1];
+  ctx.fillRect(x - size * .03, y - size * .45, size * .06, size * .45);
+  ctx.fillStyle = p.leaf;
+  for (let i = 0; i < 6; i++) {
+    const angle = -Math.PI / 2 + (i - 2.5) * .45 + (random(seed + i) - .5) * .2;
+    const len = size * (.45 + random(seed + i + 3) * .2);
+    ctx.save();
+    ctx.translate(x, y - size * .45);
+    ctx.rotate(angle);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(len * .5, -len * .16, len, len * .08);
+    ctx.quadraticCurveTo(len * .5, len * .1, 0, 0);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function terraces(ctx: Brush, w: number, h: number, p: Palette, ridge: Ridge, from: number, to: number, rows: number, depth: number): void {
+  // Contour strips that follow the slope, each with a bright lip of water.
+  for (let r = 0; r < rows; r++) {
+    const off = .012 + r * depth;
+    ctx.fillStyle = p.terrace[r % 3]!;
+    ctx.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const x = from + (to - from) * i / 40;
+      ctx.lineTo(w * x, h * (ridge(x) + off));
+    }
+    for (let i = 40; i >= 0; i--) {
+      const x = from + (to - from) * i / 40;
+      ctx.lineTo(w * x, h * (ridge(x) + off + depth * .92));
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = p.terraceEdge;
+    ctx.globalAlpha = .55;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    for (let i = 0; i <= 40; i++) {
+      const x = from + (to - from) * i / 40;
+      ctx.lineTo(w * x, h * (ridge(x) + off));
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
 }
 
 export function landscape(ctx: Brush, w: number, h: number, light: Light, layer: number): void {
-  const colors = palette[light];
+  const p = palette[light];
   const ridge = ridges[layer]!;
-  ground(ctx, w, h, ridge, colors.mountain[layer] ?? colors.foreground);
-  if (layer < 2) {
-    const peak = layer === 0 ? .18 : .79;
-    shape(ctx, colors.pine[layer]!, [w * peak, h * ridge(peak)], [w * (peak + .055), h * (ridge(peak) + .082)],
-      [w * (peak + .09), h * (ridge(peak) + .096)], [w * (peak + .18), h * ridge(peak + .18)],
-      [w * (peak + .22), h * (ridge(peak + .22) + .12)], [w * (peak - .1), h * (ridge(peak) + .26)]);
+  if (layer === 0) {
+    // Two rows of karst towers: a pale far row half lost in haze, then a nearer, darker row.
+    const base = h * ridge(.5);
+    const far: [number, number, number][] = [[.02, .07, .2], [.11, .06, .27], [.2, .08, .17], [.33, .05, .24], [.47, .08, .3], [.6, .06, .2], [.71, .07, .26], [.9, .06, .22], [.99, .07, .29]];
+    for (const [i, [x, width, height]] of far.entries()) karst(ctx, w * x, base, w * width, h * height, i * 13 + 1, p, 0);
+    mistBand(ctx, w, base - h * .06, h * .09, p.mist, light === 'NIGHT' ? .3 : .55);
+    const near: [number, number, number][] = [[.06, .09, .22], [.26, .1, .3], [.4, .07, .16], [.55, .09, .21], [.8, .1, .34], [.95, .08, .18]];
+    for (const [i, [x, width, height]] of near.entries()) karst(ctx, w * x, base + h * .03, w * width, h * height, i * 17 + 5, p, 1);
+    ground(ctx, w, h, ridge, p.karst[1]);
+    mistBand(ctx, w, base, h * .06, p.mist, light === 'NIGHT' ? .35 : .7);
+    return;
   }
-  ctx.fillStyle = colors.pine[Math.min(layer, 2)]!;
+  if (layer === 1) {
+    const slope = ctx.createLinearGradient(0, h * .45, 0, h * .8);
+    slope.addColorStop(0, p.slope[0]);
+    slope.addColorStop(1, p.slope[1]);
+    ground(ctx, w, h, ridge, slope);
+    terraces(ctx, w, h, p, ridge, .0, .34, 6, .016);
+    terraces(ctx, w, h, p, ridge, .6, 1.02, 6, .016);
+    // Sparse trees on the wolf ridge, leaving the crest open for the silhouettes.
+    ctx.fillStyle = p.bamboo[1];
+    for (let i = 0; i < 24; i++) {
+      const x = random(i + 40);
+      if (x > .7 && x < .88) continue;
+      const y = h * ridge(x) + 4;
+      const s = 6 + random(i + 80) * 8;
+      ctx.beginPath();
+      ctx.ellipse(w * x, y - s, s * .7, s, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+  if (layer === 2) {
+    // The village plateau itself is drawn by village().
+    return;
+  }
+  // Foreground: dark ground with bamboo and banana leaves framing the edges.
+  ground(ctx, w, h, ridge, p.foreground);
+  const size = Math.min(260, Math.max(130, h * .34));
+  bambooClump(ctx, w * .03, h * ridge(.03) + 8, size, 1, p, 3);
+  bambooClump(ctx, w * .97, h * ridge(.97) + 8, size * .92, -1, p, 11);
+  bananaPlant(ctx, w * .14, h * ridge(.14) + 10, size * .55, p, 5);
+  bananaPlant(ctx, w * .88, h * ridge(.88) + 10, size * .5, p, 9);
+}
+
+function banyan(ctx: Brush, x: number, y: number, size: number, p: Palette): void {
+  // Trunk with aerial roots.
+  ctx.fillStyle = p.trunk;
   ctx.beginPath();
-  const count = Math.ceil(w / (layer === 3 ? 102 : 19));
-  for (let i = -1; i <= count + 1; i++) {
-    const seed = layer * 100 + i;
-    const x = (i + random(seed) * .8) / count;
-    // Keep the village and the wolf ridge open.
-    if ((layer === 1 && x > .58 && x < .91) || (layer === 2 && x > .05 && x < .94)
-      || (layer === 3 && x > .17 && x < .86)) continue;
-    const size = (layer === 3 ? 82 : 13 + layer * 12) * (.67 + random(seed + 302) * .9);
-    pine(ctx, w * x, h * ridge(x) + 6 + 9 * random(seed + 31), size, seed);
-  }
+  ctx.moveTo(x - size * .12, y);
+  ctx.bezierCurveTo(x - size * .08, y - size * .25, x - size * .1, y - size * .45, x - size * .02, y - size * .6);
+  ctx.lineTo(x + size * .06, y - size * .6);
+  ctx.bezierCurveTo(x + size * .1, y - size * .4, x + size * .08, y - size * .2, x + size * .16, y);
+  ctx.closePath();
   ctx.fill();
+  ctx.strokeStyle = p.trunk;
+  ctx.lineWidth = Math.max(1, size * .012);
+  ctx.beginPath();
+  for (let i = 0; i < 9; i++) {
+    const rx = x + (i - 4) * size * .07;
+    ctx.moveTo(rx, y - size * .5);
+    ctx.quadraticCurveTo(rx + (random(i + 60) - .5) * size * .05, y - size * .25, rx + (random(i + 61) - .5) * size * .04, y);
+  }
+  ctx.stroke();
+  // Canopy: clustered leaf masses in a broad, flattened crown, darker underneath.
+  const cy = y - size * .72;
+  for (let pass = 0; pass < 3; pass++) {
+    ctx.fillStyle = p.banyan[pass === 0 ? 1 : pass === 1 ? 0 : 2];
+    const count = pass === 2 ? 14 : 30;
+    for (let i = 0; i < count; i++) {
+      const a = random(i * 3 + pass * 101) * Math.PI * 2;
+      const r = Math.sqrt(random(i * 3 + 1 + pass * 101));
+      const dx = Math.cos(a) * r * size * .62;
+      let dy = Math.sin(a) * r * size * .2;
+      if (pass === 1) dy -= size * .05;
+      if (pass === 2) dy = -Math.abs(dy) - size * .1;
+      const radius = size * (pass === 2 ? .06 : .1) * (.7 + random(i + pass * 7 + 300) * .6);
+      ctx.beginPath();
+      ctx.ellipse(x + dx - (pass === 2 ? size * .1 : 0), cy + dy + (pass === 0 ? size * .06 : 0), radius * 1.3, radius, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 }
 
 export function village(ctx: Brush, w: number, h: number, light: Light, houses: House[]): void {
-  const colors = palette[light];
+  const p = palette[light];
   const ridge = ridges[2]!;
-  ground(ctx, w, h, ridge, colors.valley);
-  ctx.fillStyle = colors.track;
+  ground(ctx, w, h, ridge, p.plateau);
+  // Lower terraces stepping down from the plateau edges.
+  terraces(ctx, w, h, p, ridge, -.02, .2, 4, .022);
+  terraces(ctx, w, h, p, ridge, .8, 1.02, 4, .022);
+  // Footpath winding down to the campfire clearing.
+  ctx.fillStyle = p.path;
   ctx.beginPath();
-  ctx.moveTo(w * .54, h * .68);
-  ctx.bezierCurveTo(w * .82, h * .73, w * .30, h * .84, w * .45, h);
-  ctx.lineTo(w * .72, h);
-  ctx.bezierCurveTo(w * .4, h * .85, w * .96, h * .77, w * .55, h * .68);
+  ctx.moveTo(w * .53, h * .7);
+  ctx.bezierCurveTo(w * .7, h * .76, w * .36, h * .84, w * .47, h);
+  ctx.lineTo(w * .66, h);
+  ctx.bezierCurveTo(w * .46, h * .86, w * .84, h * .77, w * .56, h * .7);
+  ctx.closePath();
   ctx.fill();
-  for (const [i, side] of [.02, .17, .67, .82].entries()) {
-    const y = (ridge(side) + .105 + i % 2 * .027) * h;
-    const x = side * w;
-    const width = w * .155;
-    shape(ctx, colors.field[i % 3]!, [x + width * .18, y], [x + width, y - h * .01],
-      [x + width * .86, y + h * .105], [x - width * .08, y + h * .076]);
-    ctx.strokeStyle = colors.shade;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let j = 1; j < 7; j++) {
-      const row = j / 7;
-      ctx.moveTo(x + width * (.19 - row * .23), y + h * row * .079);
-      ctx.quadraticCurveTo(x + width * .62, y + h * row * .061, x + width * (1 - row * .14), y + h * (-.01 + row * .115));
-    }
-    ctx.stroke();
-    const fenceY = y + h * .065;
-    ctx.strokeStyle = colors.wood;
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    for (let j = 0; j < 7; j++) {
-      const px = x + width * j / 7;
-      ctx.moveTo(px, fenceY + j * 1.7); ctx.lineTo(px, fenceY - 14 + j * 1.7);
-    }
-    for (const rail of [4, 10]) {
-      ctx.moveTo(x, fenceY - rail); ctx.lineTo(x + width * 6 / 7, fenceY + 10.2 - rail);
-    }
-    ctx.stroke();
-  }
-  for (const [i, house] of houses.entries()) {
-    cottage(ctx, house, light);
-    if (i % 3 === 0) laundry(ctx, house, light);
-  }
+  banyan(ctx, w * .36, h * (ridge(.36) + .02), Math.min(240, Math.max(120, h * .3)), p);
+  for (const house of houses) stiltHouse(ctx, house, p);
 }
 
-function cottage(ctx: Brush, { x, y, scale: s, color, flip }: House, light: Light): void {
-  const p = palette[light];
+// Stilt house, local units: ground at y=0, about 80 wide and 66 tall.
+// scene.ts lights the windows at x=-20 and x=9 (y=-28, 10x8) and the lantern at (34,-33),
+// and puffs smoke from the roof at (0,-64).
+function stiltHouse(ctx: Brush, { x, y, scale: s, color, flip }: House, p: Palette): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s * flip, s);
   ctx.fillStyle = p.shade;
   ctx.beginPath();
-  ctx.ellipse(4, 2, 37, 7, -.08, 0, Math.PI * 2);
+  ctx.ellipse(2, 1, 40, 6, 0, 0, Math.PI * 2);
   ctx.fill();
-  shape(ctx, p.walls[color]!, [-29, -27], [22, -30], [22, -2], [-29, 1]);
-  shape(ctx, p.walls[color]!, [22, -30], [35, -23], [35, -5], [22, -2]);
-  shape(ctx, p.shade, [22, -30], [35, -23], [35, -5], [22, -2]);
-  ctx.fillStyle = p.wood;
-  ctx.fillRect(11, -54, 8, 21);
-  ctx.fillStyle = p.trim;
-  ctx.fillRect(10, -55, 10, 3);
-  shape(ctx, p.roof[color % 3]!, [-35, -26], [-8, -52], [12, -50], [40, -24], [24, -27]);
-  shape(ctx, p.trim, [-35, -26], [24, -29], [40, -24], [24, -25], [-35, -24]);
-  ctx.strokeStyle = p.shade;
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(-27, -33); ctx.lineTo(30, -34);
-  ctx.moveTo(-21, -40); ctx.lineTo(24, -41);
-  ctx.stroke();
-  ctx.fillStyle = p.wood;
-  ctx.fillRect(-7, -18, 11, 18);
-  ctx.fillStyle = p.trim;
-  disc(ctx, 1, -8, 1);
-  for (const windowX of [-23, 9]) {
-    ctx.fillStyle = p.trim;
-    ctx.fillRect(windowX - 1, -20, 11, 10);
-    ctx.fillStyle = p.glass;
-    ctx.fillRect(windowX, -19, 9, 8);
-  }
-  ctx.restore();
-}
-
-function laundry(ctx: Brush, { x, y, scale: s, flip }: House, light: Light): void {
-  const p = palette[light];
-  ctx.save();
-  ctx.translate(x - flip * s * 28, y + s * 9);
-  ctx.scale(s * flip, s);
+  // Stilts and ladder.
+  ctx.fillStyle = p.woodDark;
+  for (const px of [-27, -10, 8, 25]) ctx.fillRect(px - 1.6, -14, 3.2, 14);
   ctx.strokeStyle = p.wood;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.6;
   ctx.beginPath();
-  ctx.moveTo(-43, 2); ctx.lineTo(-43, -18);
-  ctx.quadraticCurveTo(-26, -10, -9, -18);
-  ctx.lineTo(-9, 1);
+  ctx.moveTo(-38, 0); ctx.lineTo(-31, -14);
+  ctx.moveTo(-33, 0); ctx.lineTo(-26, -14);
+  for (let r = 1; r < 4; r++) { ctx.moveTo(-38 + r * 1.75, -r * 3.5); ctx.lineTo(-33 + r * 1.75, -r * 3.5); }
   ctx.stroke();
-  for (const [i, left] of [-39, -29, -19].entries()) {
-    shape(ctx, p.linen[i]!, [left, -16], [left + 7, -15], [left + 8, -7 - 3 * (i % 2)], [left, -7 - 2 * i]);
+  // Floor, walls, veranda rail.
+  ctx.fillStyle = p.wood;
+  ctx.fillRect(-33, -16, 66, 3);
+  shape(ctx, p.wall[color % 3]!, [-28, -16], [28, -16], [28, -37], [-28, -37]);
+  ctx.strokeStyle = p.thatchLine;
+  ctx.globalAlpha = .35;
+  ctx.lineWidth = .8;
+  ctx.beginPath();
+  for (let vx = -26; vx < 28; vx += 4) { ctx.moveTo(vx, -16); ctx.lineTo(vx, -37); }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = p.woodDark;
+  ctx.fillRect(-3, -31, 8, 15);
+  for (const wx of [-20, 9]) {
+    ctx.fillStyle = p.woodDark;
+    ctx.fillRect(wx - 1, -29, 12, 10);
+    ctx.fillStyle = p.glass;
+    ctx.fillRect(wx, -28, 10, 8);
   }
+  // Thatched roof with flared eaves and a dark ridge cap.
+  ctx.fillStyle = p.thatch[color % 3]!;
+  ctx.beginPath();
+  ctx.moveTo(-44, -33);
+  ctx.quadraticCurveTo(-36, -36, -30, -46);
+  ctx.lineTo(-17, -64);
+  ctx.lineTo(17, -64);
+  ctx.lineTo(30, -46);
+  ctx.quadraticCurveTo(36, -36, 44, -33);
+  ctx.quadraticCurveTo(0, -38, -44, -33);
+  ctx.fill();
+  ctx.strokeStyle = p.thatchLine;
+  ctx.lineWidth = .9;
+  ctx.globalAlpha = .6;
+  ctx.beginPath();
+  for (let i = 0; i < 11; i++) {
+    const tx = -36 + i * 7.2;
+    ctx.moveTo(tx * .45, -63);
+    ctx.lineTo(tx, -36);
+  }
+  ctx.moveTo(-38, -40); ctx.quadraticCurveTo(0, -44, 38, -40);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = p.thatchLine;
+  ctx.fillRect(-18, -66, 36, 3);
+  // Lantern on the eave.
+  ctx.strokeStyle = p.woodDark;
+  ctx.lineWidth = .8;
+  ctx.beginPath();
+  ctx.moveTo(34, -36); ctx.lineTo(34, -36.5);
+  ctx.stroke();
+  ctx.fillStyle = '#a8402f';
+  ctx.beginPath();
+  ctx.ellipse(34, -33, 3, 4, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.restore();
 }
 
@@ -229,27 +430,40 @@ export function wolf(ctx: Brush, x: number, y: number, size: number, raise: numb
   ctx.translate(x, y);
   ctx.scale(size, size);
   ctx.globalAlpha *= opacity;
-  ctx.fillStyle = '#101c32';
+  ctx.fillStyle = '#060b1a';
+  // Body sitting on its haunches, tail curled around the feet.
   ctx.beginPath();
-  ctx.moveTo(-16, -24); ctx.quadraticCurveTo(-26, -26, -38, -14);
-  ctx.quadraticCurveTo(-42, -11, -49, -13); ctx.quadraticCurveTo(-43, -7, -35, -10);
-  ctx.lineTo(-23, -16); ctx.lineTo(-19, -11); ctx.lineTo(-21, -2); ctx.lineTo(-14, -1);
-  ctx.lineTo(-12, -6); ctx.lineTo(-9, -8); ctx.lineTo(-7, 0); ctx.lineTo(-1, 0);
-  ctx.lineTo(-3, -5); ctx.lineTo(-2, -14); ctx.quadraticCurveTo(8, -11, 13, -16);
-  ctx.lineTo(14, -3); ctx.lineTo(11, 0); ctx.lineTo(19, 0); ctx.lineTo(22, -14);
-  ctx.lineTo(24, -6); ctx.lineTo(24, 0); ctx.lineTo(30, 0); ctx.lineTo(28, -6);
-  ctx.lineTo(28, -22); ctx.lineTo(26, -32); ctx.quadraticCurveTo(17, -35, 9, -27);
-  ctx.quadraticCurveTo(-5, -23, -16, -24);
+  ctx.moveTo(-22, 0);
+  ctx.quadraticCurveTo(-30, -2, -34, -8);
+  ctx.quadraticCurveTo(-30, -6, -22, -6);
+  ctx.bezierCurveTo(-24, -18, -18, -30, -6, -34);
+  ctx.bezierCurveTo(2, -40, 8, -42, 12, -40);
+  ctx.lineTo(14, -26);
+  ctx.quadraticCurveTo(12, -12, 16, 0);
+  ctx.lineTo(10, 0);
+  ctx.lineTo(8, -10);
+  ctx.lineTo(4, 0);
+  ctx.closePath();
   ctx.fill();
-  ctx.translate(22, -23);
-  ctx.rotate(-raise);
+  // Head and muzzle tilt up when howling.
+  ctx.translate(10, -38);
+  ctx.rotate(-raise * .9);
   ctx.beginPath();
-  ctx.moveTo(-12, -4); ctx.lineTo(-2, -13); ctx.lineTo(-5, -23); ctx.lineTo(3, -18);
-  ctx.lineTo(8, -16); ctx.lineTo(13, -14); ctx.lineTo(16, -9); ctx.lineTo(26, -8);
-  ctx.lineTo(25, -4); ctx.lineTo(15, -1); ctx.lineTo(6, 6); ctx.lineTo(-4, 8); ctx.fill();
+  ctx.moveTo(-6, 2);
+  ctx.lineTo(-4, -8);
+  ctx.lineTo(-2, -15);
+  ctx.lineTo(1, -9);
+  ctx.lineTo(4, -12);
+  ctx.lineTo(6, -7);
+  ctx.lineTo(16, -5);
+  ctx.lineTo(17, -2);
+  ctx.lineTo(8, 1);
+  ctx.lineTo(4, 6);
+  ctx.closePath();
+  ctx.fill();
   if (raise > .1) {
-    ctx.fillStyle = '#e7bd88';
-    disc(ctx, 12, -11, 1.05);
+    ctx.fillStyle = '#ffcf87';
+    disc(ctx, 4, -6, .9);
   }
   ctx.restore();
 }
