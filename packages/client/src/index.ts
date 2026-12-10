@@ -44,7 +44,7 @@ const speech = 'SpeechSynthesisUtterance' in window ? window.speechSynthesis : u
 let narrationEnabled = preferences.narration;
 
 // The public server the installers connect to unless a player picks another one.
-const HOSTED_SERVER = '';
+const HOSTED_SERVER = 'https://ma-soi-0lvt.onrender.com';
 const defaultAddress = location.protocol === 'file:'
   ? (import.meta.env.MASOI_SERVER_URL?.trim() || HOSTED_SERVER || 'http://localhost:8787')
   : (import.meta.env.VITE_SERVER_URL || location.origin + (import.meta.env.DEV ? '/socket' : ''));
