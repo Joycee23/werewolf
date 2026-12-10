@@ -140,7 +140,41 @@ function wolfTarget(view: PlayerView) {
   return night(view) ? view.currentTask.steps.find((step) => step.kind === 'WOLF_TARGET') : undefined;
 }
 
+const voiceOffer = { description: { type: 'offer', sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' } } as const;
+
 describe('Ma Sói server', () => {
+  test('publishes changed lobby voice rosters and refreshes a replaced connection', async () => {
+    const running = await server();
+    const host = await create(running);
+    expect(await host.next('VOICE_CHANNEL')).toMatchObject({ channel: 'LOBBY', peers: [] });
+    const guest = await joinRoom(running, host, 2);
+    const hostId = host.session.playerId;
+    const guestId = guest.session.playerId;
+    expect(await host.next('VOICE_CHANNEL', ({ peers }) => peers.includes(guestId))).toMatchObject({ channel: 'LOBBY', peers: [guestId] });
+    expect(await guest.next('VOICE_CHANNEL')).toMatchObject({ channel: 'LOBBY', peers: [hostId] });
+    const beforeBot = host.messages.length;
+    await addBot(host, 3);
+    expect(host.messages.slice(beforeBot).some(({ type }) => type === 'VOICE_CHANNEL')).toBe(false);
+
+    const bigSignal = { description: { type: 'offer', sdp: 'a'.repeat(32 * 1024) } } as const;
+    guest.send({ type: 'VOICE_SIGNAL', to: hostId, data: bigSignal });
+    expect(await host.next('VOICE_SIGNAL')).toEqual({ type: 'VOICE_SIGNAL', from: guestId, data: bigSignal });
+
+    const mark = host.messages.length;
+    const replacement = await connect(running, { type: 'RECONNECT', sessionToken: guest.session.sessionToken });
+    expect(await replacement.next('VOICE_CHANNEL')).toMatchObject({ channel: 'LOBBY', peers: [hostId] });
+    await host.next('VOICE_CHANNEL', ({ peers }) => peers.includes(guestId), mark);
+    expect(host.messages.slice(mark).filter(({ type }) => type === 'VOICE_CHANNEL')).toMatchObject([
+      { channel: 'LOBBY', peers: [] }, { channel: 'LOBBY', peers: [guestId] },
+    ]);
+
+    host.send({ type: 'UPDATE_SETTINGS', settings: { ...defaultSettings(), voiceEnabled: false } });
+    for (const client of [host, replacement]) {
+      expect(await client.next('VOICE_CHANNEL', ({ channel }) => channel === null)).toEqual({
+        type: 'VOICE_CHANNEL', channel: null, peers: [], iceServers: [],
+      });
+    }
+  });
   test('serves health, static files and the SPA fallback over HTTP', async () => {
     const fixture = fixtureDir();
     const clientDist = join(fixture, 'dist');
@@ -630,20 +664,56 @@ describe('Ma Sói server', () => {
     const [first, second] = await byRole('WEREWOLF');
     const [seer] = await byRole('SEER');
     const [villager] = await byRole('VILLAGER');
+    const [witch] = await byRole('WITCH');
+    for (const client of clients) expect((await client.next('VOICE_CHANNEL', ({ channel }) => channel === null)).peers).toEqual([]);
     first!.send({ type: 'CHAT', text: 'Chưa tới lượt của Sói' });
     await first!.next('REJECTED', ({ error }) => error === 'FORBIDDEN');
     seer!.command({ type: 'SKIP_ABILITY', stepId: 'INSPECT' });
     await first!.ownView((view) => view.kind === 'PLAYER' && view.currentCall?.role === 'WEREWOLF');
+    const firstId = first!.session.playerId;
+    const secondId = second!.session.playerId;
+    const villagerId = villager!.session.playerId;
+    expect((await first!.next('VOICE_CHANNEL', ({ channel }) => channel === 'WOLF')).peers).toEqual([secondId]);
+    expect((await second!.next('VOICE_CHANNEL', ({ channel }) => channel === 'WOLF')).peers).toEqual([firstId]);
+    first!.send({ type: 'VOICE_SIGNAL', to: villagerId, data: voiceOffer });
+    first!.send({ type: 'VOICE_SIGNAL', to: secondId, data: voiceOffer });
+    first!.send({ type: 'VOICE_STATE', speaking: true, muted: false });
+    villager!.send({ type: 'VOICE_SIGNAL', to: firstId, data: voiceOffer });
+    villager!.send({ type: 'VOICE_STATE', speaking: true, muted: false });
+    expect(await second!.next('VOICE_SIGNAL')).toEqual({ type: 'VOICE_SIGNAL', from: firstId, data: voiceOffer });
+    expect(await second!.next('VOICE_PEER_STATE')).toEqual({ type: 'VOICE_PEER_STATE', playerId: firstId, speaking: true, muted: false });
     first!.send({ type: 'CHAT', text: 'Sói đang chọn mục tiêu' });
     await second!.next('CHAT', ({ channel }) => channel === 'WOLF_PACK');
     expect(villager!.messages.some(({ type }) => type === 'CHAT')).toBe(false);
+    const marks = clients.map(({ messages }) => messages.length);
     for (const wolf of [first!, second!]) {
-      wolf.command({ type: 'WOLF_PICK', targetId: villager!.session.playerId });
+      wolf.command({ type: 'WOLF_PICK', targetId: villagerId });
       wolf.command({ type: 'WOLF_CONFIRM' });
     }
     await first!.ownView((view) => view.kind === 'PLAYER' && view.currentCall?.role === 'WITCH');
     const after = first!.messages.length;
     first!.send({ type: 'CHAT', text: 'Đã hết lượt của Sói' });
     await first!.next('REJECTED', ({ error }) => error === 'FORBIDDEN', after);
+    for (const wolf of [first!, second!]) {
+      expect((await wolf.next('VOICE_CHANNEL', ({ channel }) => channel === null, marks[clients.indexOf(wolf)])).peers).toEqual([]);
+    }
+    for (const client of [first!, villager!]) {
+      expect(client.messages.filter(({ type }) => type === 'VOICE_SIGNAL' || type === 'VOICE_PEER_STATE')).toEqual([]);
+    }
+    expect(villager!.messages.some((message) => message.type === 'VOICE_CHANNEL' && message.channel === 'WOLF')).toBe(false);
+
+    const witchView = (await witch!.ownView((view) => view.kind === 'PLAYER' && view.currentCall?.role === 'WITCH')).view;
+    if (!night(witchView)) throw new Error('Expected the witch’s turn.');
+    witch!.command({ type: 'SKIP_ABILITY', stepId: witchView.currentTask.steps.find(({ kind }) => kind === 'WITCH')!.id });
+    await villager!.ownView((view) => view.kind === 'DEAD_SCREEN');
+    const day = await first!.next('VOICE_CHANNEL', ({ channel }) => channel === 'DAY');
+    expect(day.peers).toHaveLength(4);
+    expect(day.peers).not.toContain(villagerId);
+    const afterDeath = villager!.messages.length;
+    const afterSecond = second!.messages.length;
+    first!.send({ type: 'VOICE_SIGNAL', to: villagerId, data: voiceOffer });
+    first!.send({ type: 'VOICE_STATE', speaking: true, muted: false });
+    await second!.next('VOICE_PEER_STATE', ({ playerId }) => playerId === firstId, afterSecond);
+    expect(villager!.messages.slice(afterDeath).filter(({ type }) => type.startsWith('VOICE_'))).toEqual([]);
   });
 });

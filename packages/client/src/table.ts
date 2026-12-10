@@ -77,6 +77,7 @@ function tableSeats(view: LivingView, seats: readonly PublicSeat[], command: Com
     const eligible = !!vote && !vote.ballot.locked && vote.candidates.includes(seat.id);
     const row = el('li', {
       'data-key': seat.id,
+      'data-voice-seat': seat.id,
       class: 'table-seat seat-' + seat.status.toLowerCase() + (seat.connected === false ? ' seat-offline' : '')
         + (seat.id === view.self.id ? ' seat-self' : '') + (vote?.ballot.selection === seat.id ? ' seat-selected' : ''),
       title: seat.name + ' · ' + status + (revealed ? ' · ' + revealed : ''),
@@ -424,7 +425,8 @@ export function endScreen(
       button('Chơi lại', () => restart(false), { class: 'primary', 'data-focus': 'replay' }),
       button('Về sảnh', () => restart(true), { 'data-focus': 'return-lobby' })),
     heading('Vai của mọi người'),
-    el('ul', { class: 'end-roles' }, ...roles.map((seat) => el('li', { class: 'parchment faction-' + seat.currentFaction },
+    el('ul', { class: 'end-roles' }, ...roles.map((seat) => el('li', { class: 'parchment faction-' + seat.currentFaction,
+      'data-key': seat.id, 'data-voice-seat': seat.id },
       emblem(seat.effectiveRole, seat.currentFaction), el('strong', {}, seat.name), el('span', {}, roleName(seat.effectiveRole)),
       seat.baseRole !== seat.effectiveRole ? el('small', {}, 'Ban đầu · ' + roleName(seat.baseRole)) : null))),
     view.history && panel('Diễn biến trận đấu',

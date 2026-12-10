@@ -39,6 +39,22 @@ Jerry cũng có thể tạo bộ cài trực tiếp trên hệ điều hành tư
 
 Trong ứng dụng máy tính, nhập cùng địa chỉ máy chủ với chủ phòng nếu ô **Địa chỉ máy chủ** đang hiển thị địa chỉ khác.
 
+## Trò chuyện bằng mic
+
+Chọn **Bật mic** trên thanh trên cùng và cấp quyền micro khi được hỏi. Trong **Âm thanh**, chọn **Mở mic** hoặc **Nhấn để nói**. Ở chế độ nhấn để nói, giữ phím cách hoặc nút **Giữ để nói**. Bạn cũng có thể chọn từng người để chỉnh âm lượng hoặc tắt tiếng riêng trên máy mình.
+
+Kênh thoại mở ở phòng chờ, ban ngày cho người còn sống và cho cả phòng khi trận kết thúc. Ban đêm, chỉ bầy Sói có kênh riêng trong đúng lượt gọi Sói của chế độ online. Chủ phòng có thể tắt mic cho cả phòng trong phần cài đặt.
+
+Âm thanh đi qua WebRTC. Mỗi người kết nối trực tiếp với từng người khác trong kênh, vì vậy chất lượng có thể giảm khi kênh có hơn 10 người. Trên trình duyệt, dùng địa chỉ HTTPS của máy chủ hoặc `localhost` để cấp quyền mic.
+
+Máy chủ dùng STUN công cộng của Google theo mặc định. Nếu người chơi ở sau tường lửa hoặc NAT hạn chế, thêm TURN vào danh sách ICE. Mở dịch vụ `ma-soi` trên Render, vào **Environment**, thêm biến `ICE_SERVERS` với giá trị là một mảng JSON trên một dòng, rồi lưu để khởi động lại dịch vụ. Ví dụ:
+
+```json
+[{"urls":"stun:stun.l.google.com:19302"},{"urls":["turn:turn.example.net:3478","turns:turn.example.net:5349"],"username":"ten-turn","credential":"mat-khau-turn"}]
+```
+
+Thay địa chỉ và thông tin đăng nhập bằng cấu hình của dịch vụ TURN. Người trong kênh nhận các thông tin này để thiết lập kết nối, nên dùng thông tin đăng nhập dành riêng cho TURN.
+
 ## Tùy chọn của chủ phòng
 
 - **Ghế và bộ vai** — Đổi thứ tự ghế, thêm hoặc bỏ máy Cơ bản, mời người chơi ra khỏi phòng, chọn bộ vai gợi ý theo số người hoặc tự chỉnh từng vai. Tổng số vai phải bằng số ghế và có ít nhất một vai phe Sói.

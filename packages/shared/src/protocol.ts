@@ -1,5 +1,6 @@
 import type { Faction, RoleCounts, RoleId } from './roles.js';
 import type { GameSettings } from './settings.js';
+import type { IceServer, VoiceChannel, VoiceSignal } from './voice.js';
 
 export type PlayerId = string;
 export type ViewerId = PlayerId | 'HOST';
@@ -71,6 +72,8 @@ export type ClientMessage =
   | { type: 'START_GAME' }
   | { type: 'RESTART_GAME'; toLobby?: boolean }
   | { type: 'CHAT'; text: string }
+  | { type: 'VOICE_SIGNAL'; to: PlayerId; data: VoiceSignal }
+  | { type: 'VOICE_STATE'; speaking: boolean; muted: boolean }
   | { type: 'COMMAND'; command: ClientCommand };
 
 export const MAX_ROOM_PLAYERS = 30;
@@ -92,6 +95,9 @@ export type ServerMessage =
   | { type: 'ROOM_LEFT'; reason: 'LEFT' | 'KICKED' | 'EXPIRED' }
   | { type: 'VIEW'; view: PlayerView; audience?: 'HOST'; roomHost?: boolean }
   | { type: 'CHAT'; channel: ChatChannel; playerId: PlayerId; name: string; text: string; at: number }
+  | { type: 'VOICE_CHANNEL'; channel: VoiceChannel | null; peers: PlayerId[]; iceServers: IceServer[] }
+  | { type: 'VOICE_SIGNAL'; from: PlayerId; data: VoiceSignal }
+  | { type: 'VOICE_PEER_STATE'; playerId: PlayerId; speaking: boolean; muted: boolean }
   | { type: 'REJECTED'; error: RejectCode; message: string };
 
 export type RejectCode =

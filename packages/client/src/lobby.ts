@@ -25,7 +25,7 @@ export function settingsGroups(
   function select<K extends keyof GameSettings>(key: K, label: string, choices: readonly SettingOption[]) {
     return selectField(label, String(current[key]), choices, (v) => change?.(key, v as GameSettings[K]), lock);
   }
-  function check(key: 'witchKnowsVictim' | 'showHistory' | 'readyToVote' | 'chatEnabled' | 'judgment', label: string) {
+  function check(key: 'witchKnowsVictim' | 'showHistory' | 'readyToVote' | 'chatEnabled' | 'voiceEnabled' | 'judgment', label: string) {
     return toggle(label, current[key], (v) => change?.(key, v), lock);
   }
   function seconds(key: 'discussionSeconds' | 'votingSeconds' | 'nightTimeoutSeconds' | 'callMinSeconds' | 'callMaxSeconds', label: string) {
@@ -71,7 +71,8 @@ export function settingsGroups(
       online && seconds('callMaxSeconds', 'Thời gian gọi vai tối đa (giây)'),
       select('deathReveal', 'Vai trò khi chết', [['REVEAL', 'Công khai'], ['NO_REVEAL', 'Giữ kín']]),
       select('winnerMode', 'Cách tính chiến thắng', [['MULTIPLE', 'Nhiều phe có thể thắng'], ['EXCLUSIVE', 'Một phe thắng']]),
-      check('chatEnabled', 'Cho phép trò chuyện trong trận'), check('showHistory', 'Hiện lịch sử cuối trận')),
+      check('chatEnabled', 'Cho phép nhắn tin trong trận'), check('voiceEnabled', 'Cho phép trò chuyện bằng mic'),
+      check('showHistory', 'Hiện lịch sử cuối trận')),
     group('voting', 'Bỏ phiếu',
       seconds('discussionSeconds', 'Thảo luận (giây)'), check('readyToVote', 'Cho phép bấm Sẵn sàng'),
       v30 ? selectField('Thời gian bỏ phiếu', String(current.votingSeconds), durations,
@@ -111,7 +112,7 @@ export function lobbyScreen(options: {
       !seat.connected && 'Mất kết nối'].filter(Boolean).join(' · ');
     const label = el('div', { class: 'seat-label' }, el('strong', {}, seat.name), tags ? el('small', {}, tags) : null);
     const controls = el('div', { class: 'seat-controls' });
-    const row = el('li', { 'data-key': seat.id, draggable: host ? 'true' : undefined }, avatar(seat.name, seat.seat), label, controls);
+    const row = el('li', { 'data-key': seat.id, 'data-voice-seat': seat.id, draggable: host ? 'true' : undefined }, avatar(seat.name, seat.seat), label, controls);
     if (host) {
       row.ondragstart = (event) => {
         event.dataTransfer?.setData('application/x-masoi-seat', seat.id);

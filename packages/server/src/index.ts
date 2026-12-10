@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
 import type { RawData } from 'ws';
-import { validateClientMessage } from '@masoi/shared';
+import { MAX_VOICE_SIGNAL_BYTES, validateClientMessage } from '@masoi/shared';
 import type { ServerMessage } from '@masoi/shared';
 import { handleHttp } from './http.js';
 import { reject, RoomManager, TokenBucket } from './rooms.js';
@@ -53,7 +53,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
       else response.writeHead(500).end('Máy chủ gặp lỗi. Vui lòng thử lại.');
     });
   });
-  const sockets = new WebSocketServer({ server: http, maxPayload: MAX_PAYLOAD, perMessageDeflate: false });
+  const sockets = new WebSocketServer({ server: http, maxPayload: MAX_VOICE_SIGNAL_BYTES + 1024, perMessageDeflate: false });
   const awaitingPong = new Set<WebSocket>();
   const heartbeat = setInterval(() => {
     for (const socket of sockets.clients) {
@@ -69,6 +69,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
 
   sockets.on('connection', (socket) => {
     const limit = new TokenBucket(120, 30);
+    const voiceLimit = new TokenBucket(360, 90);
     const peer: RoomPeer = {
       send(message: ServerMessage) {
         if (socket.readyState !== WebSocket.OPEN) return;
@@ -94,18 +95,24 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     });
     socket.on('message', (data, binary) => {
       if (socket.readyState !== WebSocket.OPEN) return;
-      if (!limit.take(Date.now())) {
+      let value: unknown;
+      const payload = messageText(data);
+      if (!binary) {
+        try {
+          value = JSON.parse(payload);
+        } catch {
+          // Handled by the shared message validator.
+        }
+      }
+      const signal = !!value && typeof value === 'object' && 'type' in value && value.type === 'VOICE_SIGNAL';
+      if (!(signal ? voiceLimit : limit).take(Date.now())) {
         reject(peer, 'RATE_LIMITED', 'Bạn đang gửi yêu cầu quá nhanh.');
         socket.close(1008, 'Bạn đang gửi yêu cầu quá nhanh.');
         return;
       }
-      let value: unknown;
-      if (!binary) {
-        try {
-          value = JSON.parse(messageText(data));
-        } catch {
-          // Handled by the shared message validator.
-        }
+      if (Buffer.byteLength(payload) > MAX_PAYLOAD && !signal) {
+        socket.close(1009, 'Tin nhắn quá lớn.');
+        return;
       }
       const result = validateClientMessage(value);
       if (result.kind === 'IGNORE') return;

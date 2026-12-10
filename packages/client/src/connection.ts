@@ -1,3 +1,4 @@
+import { isVoiceServerMessage } from '@masoi/shared';
 import type { ClientMessage, ServerMessage } from '@masoi/shared';
 
 export type Status = 'OFFLINE' | 'CONNECTING' | 'ONLINE' | 'RECONNECTING' | 'COLD';
@@ -135,6 +136,8 @@ export class Connection {
       try { message = JSON.parse(data) as ServerMessage; }
       catch { return; }
       if (!message || typeof message !== 'object') return;
+      if ((message.type === 'VOICE_CHANNEL' || message.type === 'VOICE_SIGNAL' || message.type === 'VOICE_PEER_STATE')
+        && !isVoiceServerMessage(message)) return;
       if (message.type === 'SESSION') {
         this.saveSession(message);
         this.entering = false;

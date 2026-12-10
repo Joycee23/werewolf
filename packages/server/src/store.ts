@@ -100,7 +100,7 @@ export class RoomStore {
 }
 
 function restoreSettings(settings: GameSettings): GameSettings {
-  if (settings.playMode !== undefined) return settings;
+  if (settings.playMode !== undefined) return { ...settings, voiceEnabled: settings.voiceEnabled ?? true };
   // Earlier rooms were already using concurrent night actions and Noise.
   return { ...defaultSettings(settings.ruleMode), ...settings, playMode: 'IN_PERSON' };
 }

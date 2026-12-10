@@ -32,6 +32,7 @@ export interface GameSettings {
   drunkPool: RoleId[];
   roles: RoleCounts;
   chatEnabled: boolean;
+  voiceEnabled: boolean;
   bots: { difficulty: 'BASIC' };
 }
 
@@ -57,6 +58,7 @@ export function defaultSettings(ruleMode: RuleMode = 'V31'): GameSettings {
     drunkPool: ['WEREWOLF', 'VILLAGER'],
     roles: presetFor(4)!,
     chatEnabled: true,
+    voiceEnabled: true,
     bots: { difficulty: 'BASIC' },
   };
 }
@@ -111,7 +113,7 @@ export function validateSettings(value: unknown): SettingsIssue[] {
       issue(key as keyof typeof choices, 'Giá trị cài đặt không hợp lệ.');
     }
   }
-  for (const key of ['witchKnowsVictim', 'showHistory', 'readyToVote', 'judgment', 'chatEnabled'] as const) {
+  for (const key of ['witchKnowsVictim', 'showHistory', 'readyToVote', 'judgment', 'chatEnabled', 'voiceEnabled'] as const) {
     if (typeof value[key] !== 'boolean') issue(key, 'Cài đặt này phải được bật hoặc tắt.');
   }
   if (!positiveSeconds(value.discussionSeconds)) {

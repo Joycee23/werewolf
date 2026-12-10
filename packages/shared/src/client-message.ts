@@ -2,6 +2,7 @@ import { MAX_CHAT_LENGTH, MAX_ROOM_PLAYERS, ROOM_CODE_ALPHABET } from './protoco
 import type { AbilityInput, ClientCommand, ClientMessage, RejectCode } from './protocol.js';
 import { isRoleId } from './roles.js';
 import { defaultSettings, validateSettings } from './settings.js';
+import { isVoiceSignal } from './voice.js';
 
 type Check = (value: unknown) => boolean;
 type Fields<T> = { [Key in keyof Omit<T, 'type'>]-?: Check };
@@ -94,6 +95,8 @@ const messages: MessageFields<ClientMessage> = {
   START_GAME: {},
   RESTART_GAME: { toLobby: optional((value) => typeof value === 'boolean') },
   CHAT: { text: trimmedText(1, MAX_CHAT_LENGTH) },
+  VOICE_SIGNAL: { to: id, data: isVoiceSignal },
+  VOICE_STATE: { speaking: (value) => typeof value === 'boolean', muted: (value) => typeof value === 'boolean' },
   COMMAND: { command: record },
 };
 

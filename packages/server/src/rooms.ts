@@ -3,12 +3,13 @@ import { applyCommand, createGame, pendingDeadline, tick, viewFor } from '@masoi
 import type { EngineResult, GameEvent, GameState } from '@masoi/engine';
 import { defaultSettings, MAX_ROOM_PLAYERS, presetFor, roleCounts, roleSetupIssues, ROOM_CODE_ALPHABET, validateSettings } from '@masoi/shared';
 import type {
-  ChatChannel, ClientCommand, ClientMessage, Command, GameSettings, PlayerId, PlayerView, RejectCode, ServerMessage,
+  ChatChannel, ClientCommand, ClientMessage, Command, GameSettings, IceServer, PlayerId, PlayerView, RejectCode, ServerMessage,
 } from '@masoi/shared';
 import { BotManager, botDecision, seededNumber } from './bots.js';
 import type { BotDelay, BotSchedule } from './bots.js';
 import { RoomStore } from './store.js';
 import type { RoomData, RoomMeta, RoomSeat } from './store.js';
+import { iceServersFromEnv, voiceChannelFor } from './voice.js';
 
 const IDLE_MS = 24 * 60 * 60 * 1000;
 const MAX_TIMER_MS = 2 ** 31 - 1;
@@ -25,6 +26,7 @@ interface Room {
   data: RoomData;
   peers: Map<PlayerId, RoomPeer>;
   chatLimits: Map<PlayerId, TokenBucket>;
+  voice: Map<PlayerId, Extract<ServerMessage, { type: 'VOICE_CHANNEL' }>>;
   queue: Promise<void>;
   processingAt?: number;
   timer?: NodeJS.Timeout;
@@ -77,6 +79,7 @@ export class RoomManager {
   private readonly hostGrace: number;
   private readonly makeSeed: (code: string) => string;
   private readonly onError: (error: unknown) => void;
+  private readonly iceServers: IceServer[];
   private closing = false;
 
   constructor(private readonly store: RoomStore, options: RoomOptions) {
@@ -84,6 +87,7 @@ export class RoomManager {
     this.hostGrace = options.hostGraceMs ?? 60_000;
     this.makeSeed = options.seed ?? (() => randomBytes(32).toString('hex'));
     this.onError = options.onError ?? console.error;
+    this.iceServers = iceServersFromEnv();
     const now = Date.now();
     for (const data of store.load(now - IDLE_MS)) {
       const room = this.register(data);
@@ -127,8 +131,9 @@ export class RoomManager {
     const { room, playerId } = binding;
     await this.enqueue(room, () => {
       if (room.peers.get(playerId) !== peer || !this.advanceClock(room)) return;
-      this.disconnectSeats(room, [playerId]);
+      this.disconnectSeats(room, [playerId], { notify: false });
       this.unbind(room, playerId);
+      this.publish(room);
     });
   }
 
@@ -151,7 +156,7 @@ export class RoomManager {
 
   private register(data: RoomData): Room {
     const room: Room = {
-      data, peers: new Map(), chatLimits: new Map(), queue: Promise.resolve(),
+      data, peers: new Map(), chatLimits: new Map(), voice: new Map(), queue: Promise.resolve(),
       bots: new BotManager(this.botDelay, data.meta.seed),
     };
     this.rooms.set(data.code, room);
@@ -230,7 +235,11 @@ export class RoomManager {
       this.commit(room, meta, state, { events, roomEvent: 'PLAYER_RECONNECTED', notify: false });
 
       const old = this.unbind(room, seat.id);
-      old?.replace();
+      if (old) {
+        old.replace();
+        // Surviving peers must close the connection to the old renderer before negotiating with its replacement.
+        this.publishVoice(room);
+      }
       this.bind(room, seat.id, peer, token);
       this.publish(room);
     });
@@ -251,6 +260,7 @@ export class RoomManager {
     const peer = room.peers.get(id);
     if (peer) delete peer.binding;
     room.peers.delete(id);
+    room.voice.delete(id);
     return peer;
   }
 
@@ -288,6 +298,7 @@ export class RoomManager {
     const { state, meta } = room.data;
     if (message.type === 'LEAVE_ROOM') return this.leave(room, playerId);
     if (message.type === 'CHAT') return this.chat(room, playerId, peer, message.text.trim());
+    if (message.type === 'VOICE_SIGNAL' || message.type === 'VOICE_STATE') return this.relayVoice(room, playerId, message);
     if (message.type === 'COMMAND') return this.engineCommand(room, playerId, message.command, peer);
     if (meta.hostId !== playerId) return reject(peer, 'FORBIDDEN', 'Chỉ chủ phòng có quyền thực hiện thao tác này.');
     if (message.type === 'RESTART_GAME') {
@@ -476,7 +487,41 @@ export class RoomManager {
 
   private publish(room: Room): void {
     this.broadcast(room);
+    this.publishVoice(room);
     this.schedule(room);
+  }
+
+  private publishVoice(room: Room): void {
+    if (this.closing) return;
+    const ids = [...room.peers.keys()].sort();
+    const channels = new Map(ids.map((id) => [id, voiceChannelFor(room.data, id)]));
+    for (const id of ids) {
+      const channel = channels.get(id) ?? null;
+      const peers = channel ? ids.filter((other) => other !== id && channels.get(other) === channel) : [];
+      const previous = room.voice.get(id);
+      if (previous?.channel === channel && previous.peers.length === peers.length
+        && previous.peers.every((peer, index) => peer === peers[index])) continue;
+      const message = { type: 'VOICE_CHANNEL', channel, peers, iceServers: channel ? this.iceServers : [] } as const;
+      room.voice.set(id, message);
+      room.peers.get(id)?.send(message);
+    }
+  }
+
+  private relayVoice(
+    room: Room, playerId: PlayerId, message: Extract<ClientMessage, { type: 'VOICE_SIGNAL' | 'VOICE_STATE' }>,
+  ): void {
+    const audience = room.voice.get(playerId);
+    if (!audience?.channel) return;
+    if (message.type === 'VOICE_SIGNAL') {
+      if (audience.peers.includes(message.to)) {
+        room.peers.get(message.to)?.send({ type: 'VOICE_SIGNAL', from: playerId, data: message.data });
+      }
+    } else {
+      const { speaking, muted } = message;
+      for (const id of audience.peers) {
+        room.peers.get(id)?.send({ type: 'VOICE_PEER_STATE', playerId, speaking: speaking && !muted, muted });
+      }
+    }
   }
 
   private broadcast(room: Room): void {

@@ -13,10 +13,12 @@ import { button, el, heading, panel, patchContent, placeholder } from './dom.js'
 import { hostPanel, lobbyScreen } from './lobby.js';
 import type { Confirm, Group, SettingsForm } from './lobby.js';
 import { countdown, phases, screenFor, websocketAddress } from './model.js';
-import { narrationLines, vietnameseVoice } from './narration.js';
+import { narrationLines, vietnameseVoice, VILLAGE_STORY } from './narration.js';
 import { VillageScene } from './scene.js';
 import { dawnContent, deadScreen, endScreen, table, voteKey } from './table.js';
 import type { TableState } from './table.js';
+import { VoiceManager } from './voice.js';
+import { VoiceControls } from './voice-controls.js';
 
 type OwnView = Exclude<PlayerView, { kind: 'HOST' }>;
 type HostView = Extract<PlayerView, { kind: 'HOST' }>;
@@ -59,7 +61,9 @@ let settingsForm: SettingsForm | undefined;
 let settingsBusy: 'roles' | 'settings' | undefined;
 let presetSize: number | undefined;
 let drawerKind: Drawer | undefined;
-let modalKind: 'confirm' | 'dawn' | undefined;
+let modalKind: 'confirm' | 'dawn' | 'intro' | undefined;
+let introPending = false;
+let introTimer: number | undefined;
 let renderId: number | undefined;
 let noticeTimer: number | undefined;
 let pendingDawn: string | undefined;
@@ -71,6 +75,9 @@ const seenVotes = new Set<string>();
 const chatHistory = new Map<ChatChannel, Chat[]>();
 const chatDraft = new Map<ChatChannel, string>();
 const hostGroups = new Set<Group>(['basic']);
+const voice = new VoiceManager((message) => connection.send(message), scheduleRender, () => voiceControls.updateIndicators());
+const voiceControls = new VoiceControls(voice, content);
+siteHeader.append(voiceControls.element);
 const tableState: TableState = {
   roleOpen: true, roleRevealedAt: null, noiseShakes: false, newVotes: new Set(), drafts: new Map(),
   rerender: render, command, confirm,
@@ -85,7 +92,10 @@ function showStatus(value: Status): void {
   connectionStatus = value;
   statusNode.textContent = statusLabels[value];
   statusNode.dataset.status = value.toLowerCase();
-  if (value !== 'ONLINE') settingsBusy = undefined;
+  if (value !== 'ONLINE') {
+    settingsBusy = undefined;
+    voice.suspend();
+  }
   scheduleRender();
 }
 
@@ -115,7 +125,9 @@ function send(message: ClientMessage): void {
 
 function command(value: ClientCommand): void { send({ type: 'COMMAND', command: value }); }
 
-function resetRoom(): void {
+function resetRoom(keepVoice = false): void {
+  if (!keepVoice) voice.reset();
+  introPending = false;
   if (narrationEnabled) speech?.cancel();
   closeDialog(drawer);
   closeDialog(modal);
@@ -149,7 +161,7 @@ function receive(message: ServerMessage): void {
       roomCode = message.code;
       break;
     case 'LOBBY': {
-      if (own) resetRoom();
+      if (own) resetRoom(true);
       own = undefined;
       if (lobby?.seats.length !== message.view.seats.length) presetSize = undefined;
       lobby = message.view;
@@ -186,6 +198,11 @@ function receive(message: ServerMessage): void {
       if (message.channel === 'LOBBY' || drawerKind === message.channel) scheduleRender();
       return;
     }
+    case 'VOICE_CHANNEL':
+    case 'VOICE_SIGNAL':
+    case 'VOICE_PEER_STATE':
+      if (playerId && own?.kind !== 'DEAD_SCREEN') voice.handle(message, playerId);
+      return;
     case 'VIEW':
       if (message.audience === 'HOST') {
         if (message.view.kind === 'HOST') host = message.view;
@@ -197,11 +214,15 @@ function receive(message: ServerMessage): void {
       settingsForm = undefined;
       canRestart = message.roomHost === true;
       if (message.view.kind !== 'DEAD_SCREEN' && message.view.gameId !== gameId) {
+        const next = message.view;
         resetMatch(message.view.gameId);
+        if (next.kind === 'PLAYER' && next.phase === 'NIGHT' && next.round === 1 && !storySeen(next.gameId)) {
+          introPending = true;
+        }
       }
       if (narrationEnabled) {
         if (message.view.kind === 'DEAD_SCREEN') speech?.cancel();
-        else narrate(narrationLines(own, message.view));
+        else if (!introPending && modalKind !== 'intro') narrate(narrationLines(own, message.view));
       }
       if (message.view.kind === 'PLAYER') updateTable(message.view);
       else {
@@ -211,6 +232,8 @@ function receive(message: ServerMessage): void {
         modal.replaceChildren();
         pendingDawn = undefined;
         if (message.view.kind === 'DEAD_SCREEN') {
+          voice.suspend();
+          introPending = false;
           chatHistory.clear();
           chatDraft.clear();
           tableState.drafts.clear();
@@ -224,6 +247,7 @@ function receive(message: ServerMessage): void {
 }
 
 function resetMatch(id: string): void {
+  introPending = false;
   gameId = id;
   host = undefined;
   tableState.drafts.clear();
@@ -237,6 +261,14 @@ function resetMatch(id: string): void {
   lastNight = '';
   lastRole = '';
   pendingDawn = undefined;
+}
+
+function storySeen(id: string, mark = false): boolean {
+  try {
+    const seen = sessionStorage.getItem('masoi:last-story') === id;
+    if (mark) sessionStorage.setItem('masoi:last-story', id);
+    return seen;
+  } catch { return false; }
 }
 
 function updateTable(view: LivingView): void {
@@ -270,14 +302,15 @@ function updateTable(view: LivingView): void {
   }
 }
 
-function narrate(lines: string[]): void {
+function narrate(lines: string[], onEnd?: () => void): void {
   if (!speech || lines.length === 0) return;
   speech.cancel();
   const voice = vietnameseVoice(speech.getVoices());
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     const utterance = new SpeechSynthesisUtterance(line);
     utterance.lang = 'vi-VN';
     if (voice) utterance.voice = voice;
+    if (onEnd && index === lines.length - 1) utterance.onend = onEnd;
     speech.speak(utterance);
   }
 }
@@ -297,6 +330,13 @@ function closeDialog(dialog: HTMLDialogElement): void {
 drawer.addEventListener('close', () => { if (!drawer.open) drawerKind = undefined; });
 modal.addEventListener('close', () => {
   if (modal.open) return;
+  if (modalKind === 'intro') {
+    clearTimeout(introTimer);
+    if (narrationEnabled) {
+      speech?.cancel();
+      if (own?.kind === 'PLAYER' && own.phase === 'NIGHT' && own.currentCall) narrate([own.currentCall.caption]);
+    }
+  }
   modalKind = undefined;
   if (pendingDawn) scheduleRender();
 });
@@ -304,11 +344,22 @@ for (const dialog of [drawer, modal]) {
   dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });
 }
 
-function openModal(title: string, body: HTMLElement, actions: HTMLElement[], kind: 'confirm' | 'dawn'): void {
+function openModal(title: string, body: HTMLElement, actions: HTMLElement[], kind: NonNullable<typeof modalKind>): void {
   modal.replaceChildren(el('div', { class: 'modal-content' }, el('h2', { id: 'modal-title' }, title), body,
     el('div', { class: 'actions' }, ...actions)));
   modalKind = kind;
+  modal.dataset.kind = kind;
   if (!modal.open) modal.showModal();
+}
+
+function showStory(id: string): void {
+  introPending = false;
+  storySeen(id, true);
+  const finish = () => { if (gameId === id && modalKind === 'intro') modal.close(); };
+  openModal('Làng Sương Mù', el('p', {}, VILLAGE_STORY.join(' ')),
+    [button('Bỏ qua', finish, { class: 'quiet', autofocus: true })], 'intro');
+  if (narrationEnabled) narrate(VILLAGE_STORY, finish);
+  introTimer = window.setTimeout(finish, narrationEnabled && speech ? 18000 : 8500);
 }
 
 function confirm(title: string, message: string, action: string, accept: () => void, danger = false): void {
@@ -476,7 +527,7 @@ function render(): void {
   const online = (kind === 'TABLE' && screen.view.playMode === 'ONLINE')
     || (kind === 'LOBBY' && screen.view.settings.playMode === 'ONLINE');
   patchContent(toolsNode, el('div', { class: 'toolbar-links' },
-    online && speech
+    (online || kind === 'LOBBY') && speech
       ? button(glyph(narrationEnabled ? 'speaker' : 'speaker-off'), toggleNarration, {
         class: 'voice-toggle', 'data-focus': 'narration', 'aria-label': 'Giọng quản trò',
         'aria-pressed': String(narrationEnabled), title: narrationEnabled ? 'Tắt giọng quản trò' : 'Bật giọng quản trò',
@@ -513,7 +564,14 @@ function render(): void {
   restoreChatScroll(content, oldScroll);
   renderDrawer();
   updateClocks();
-  if (!dead) scene.set(kind === 'TABLE' ? screen.night : kind !== 'END', content.querySelector<HTMLElement>('.fire-anchor'));
+  const night = kind === 'TABLE' && screen.night;
+  voiceControls.render({ visible: !!playerId && kind !== 'HOME' && !dead, night,
+    enabled: kind !== 'LOBBY' || screen.view.settings.voiceEnabled, self: playerId,
+    seats: kind === 'TABLE' || kind === 'LOBBY' ? screen.view.seats : kind === 'END' ? screen.view.roles : [] });
+  scene.set(dead ? 'DEAD' : kind === 'HOME' || kind === 'LOBBY' ? 'DUSK' : night ? 'NIGHT' : 'DAY',
+    content.querySelector<HTMLElement>('.fire-anchor'),
+    kind === 'TABLE' && screen.view.playMode === 'ONLINE' && screen.view.currentCall?.role === 'WEREWOLF');
+  if (kind === 'TABLE' && introPending) showStory(screen.view.gameId);
   if (kind === 'TABLE' && pendingDawn && !modalKind) {
     const report = screen.view.reports.find((entry) => entry.period === 'NIGHT' && String(entry.round) === pendingDawn);
     pendingDawn = undefined;
