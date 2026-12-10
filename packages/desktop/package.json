@@ -7,7 +7,7 @@
     "dev": "tsc -b && concurrently -k -n vite,electron \"npm run dev -w @masoi/client -- --strictPort\" \"node scripts/dev.mjs\"",
     "build": "tsc -b",
     "dist:win": "npm run build -w @masoi/client && npm run build && electron-builder --win --x64 --publish never",
-    "dist:mac": "npm run build -w @masoi/client && npm run build && electron-builder --mac --universal --publish never",
+    "dist:mac": "npm run build -w @masoi/client && npm run build && electron-builder --mac dir --universal --publish never && node scripts/dmg.mjs",
     "icons": "node scripts/icons.mjs"
   },
   "productName": "Ma Sói",
@@ -16,7 +16,7 @@
   "main": "dist/index.js",
   "devDependencies": {
     "@resvg/resvg-js": "^2.6.2",
-    "electron": "^42.0.0",
+    "electron": "42.11.18",
     "electron-builder": "^26.15.0",
     "png2icons": "^2.0.1"
   }

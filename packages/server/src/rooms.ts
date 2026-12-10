@@ -549,23 +549,35 @@ export class RoomManager {
     }, wait);
     room.timer.unref();
 
-    const actionable = new Set<PlayerId>();
+    const actionable = new Map<PlayerId, number | undefined>();
     if (state && state.phase !== 'GAME_END') {
       meta.seats.forEach((seat, index) => {
-        if (seat.isBot && this.botAction(room, viewFor(state, seat.id), index)) actionable.add(seat.id);
+        if (!seat.isBot) return;
+        const action = this.botAction(room, viewFor(state, seat.id), seat.id, index);
+        if (action) actionable.set(seat.id, action.readyAt);
       });
     }
-    room.bots.sync(actionable, (id) => this.enqueue(room, () => this.runBot(room, id)).catch((error: unknown) => {
+    room.bots.sync(actionable, now, (id) => this.enqueue(room, () => this.runBot(room, id)).catch((error: unknown) => {
       room.bots.complete(id);
       this.onError(error);
     }));
   }
 
-  private botAction(room: Room, view: PlayerView, index: number): ReturnType<typeof botDecision> {
+  private botAction(room: Room, view: PlayerView, id: PlayerId, index: number) {
     const { seed, gameNumber } = room.data.meta;
     const reveal = view.kind === 'PLAYER' && !!view.canRevealRole
       && seededNumber(seed + ':mayor:' + gameNumber + ':' + index + ':' + view.phase, view.round) < 0.12;
-    return botDecision(view, reveal);
+    const decide = botDecision(view, reveal);
+    if (!decide) return undefined;
+    const state = room.data.state!;
+    if (reveal || view.kind !== 'PLAYER' || view.currentTask.kind !== 'DISCUSSION' || view.deadline === null) {
+      return { decide };
+    }
+    const humans = state.players.filter((player) => !player.isBot && player.status === 'ALIVE');
+    const readyHumans = humans.filter((player) => state.readyIds.includes(player.id)).length;
+    const humansReady = humans.length > 0 && readyHumans * 2 >= humans.length;
+    return { decide, readyAt: room.bots.discussionReadyAt(id, view.gameId, view.deadline,
+      state.settings.discussionSeconds, humansReady) };
   }
 
   private runBot(room: Room, id: PlayerId): void {
@@ -574,10 +586,14 @@ export class RoomManager {
     if (!active || !room.data.state) return;
     const index = room.data.meta.seats.findIndex((seat) => seat.id === id && seat.isBot);
     if (index < 0) return;
-    const decide = this.botAction(room, viewFor(room.data.state, id), index);
-    if (!decide) return;
+    const action = this.botAction(room, viewFor(room.data.state, id), id, index);
+    if (!action) return;
+    if (action.readyAt !== undefined && action.readyAt > this.time(room)) {
+      this.schedule(room);
+      return;
+    }
     const meta = { ...room.data.meta };
-    const command = decide(() => seededNumber(meta.seed + ':bot:' + meta.gameNumber, meta.botRandomCounter++));
+    const command = action.decide(() => seededNumber(meta.seed + ':bot:' + meta.gameNumber, meta.botRandomCounter++));
     this.engineCommand(room, id, command, undefined, meta);
   }
 

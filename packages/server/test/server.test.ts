@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { WebSocket } from 'ws';
 import { afterEach, describe, expect, test } from 'vitest';
-import { defaultSettings, ROOM_CODE_ALPHABET } from '@masoi/shared';
+import { defaultSettings, roleCounts, ROOM_CODE_ALPHABET } from '@masoi/shared';
 import type { ClientMessage, LivingView, PlayerCommand, PlayerView, ServerMessage } from '@masoi/shared';
 import { startServer } from '../src/index.js';
 import type { RunningServer, ServerOptions } from '../src/index.js';
@@ -462,6 +462,8 @@ describe('Ma Sói server', () => {
         } else if (step?.kind === 'WOLF_TARGET' && !step.confirmed) {
           command = step.selected === null ? { type: 'WOLF_PICK', targetId: step.targets[0]! } : { type: 'WOLF_CONFIRM' };
         }
+      } else if (task.kind === 'DISCUSSION' && task.canReady && !task.ready) {
+        command = { type: 'READY_TO_VOTE' };
       } else if (task.kind === 'VOTE' && !task.ballot.locked) {
         command = task.ballot.selection === undefined
           ? { type: 'SELECT_VOTE', targetId: task.candidates.find((id) => id !== view.self.id) ?? task.candidates[0]! }
@@ -485,6 +487,44 @@ describe('Ma Sói server', () => {
     host.send({ type: 'RESTART_GAME' });
     const restarted = (await host.ownView((view) => night(view) && view.gameId !== finished.gameId)).view;
     expect(restarted).toMatchObject({ round: 1, seats: expect.arrayContaining([{ id: host.session.playerId, seat: 0, name: 'Chủ phòng', status: 'ALIVE' }]) });
+  });
+
+  test.each([false, true])('paces discussion with five bots (human readies early: %s)', async (readyEarly) => {
+    const running = await server({ botDelayMs: 0, seed: () => 'discussion-10' });
+    const host = await create(running);
+    for (let size = 2; size <= 6; size++) await addBot(host, size);
+    const discussionSeconds = readyEarly ? 10 : 1.5;
+    const settings = defaultSettings();
+    host.send({ type: 'UPDATE_SETTINGS', settings: {
+      ...settings, discussionSeconds, roles: roleCounts({ WEREWOLF: 1, VILLAGER: 5 }),
+    } });
+    let firstBotReadyAt: number | undefined;
+    host.watchViews((view) => {
+      if (view.kind === 'PLAYER' && view.currentTask.kind === 'DISCUSSION'
+        && (view.currentTask.readyCount ?? 0) > Number(view.currentTask.ready)) firstBotReadyAt ??= Date.now();
+    });
+    host.send({ type: 'START_GAME' });
+    const { view: initial } = await host.ownView(night);
+    answerNoise(host, initial);
+    const bite = wolfTarget(initial);
+    if (bite?.kind !== 'WOLF_TARGET') throw new Error('Expected the host to be the wolf.');
+    host.command({ type: 'WOLF_PICK', targetId: bite.targets[0]! });
+    host.command({ type: 'WOLF_CONFIRM' });
+    const { view } = await host.ownView((entry) => entry.kind === 'PLAYER' && entry.phase === 'DAY_DISCUSSION');
+    expect(view).toMatchObject({ currentTask: { ready: false, readyCount: 0 } });
+    if (view.kind !== 'PLAYER' || view.deadline === null) throw new Error('Expected a timed discussion.');
+    const start = view.deadline - discussionSeconds * 1000;
+    if (readyEarly) {
+      await delay(80);
+      expect(firstBotReadyAt).toBeUndefined();
+      host.command({ type: 'READY_TO_VOTE' });
+    }
+    await host.ownView((entry) => entry.kind === 'PLAYER' && entry.phase === 'VOTING');
+    expect(firstBotReadyAt).toBeDefined();
+    if (!readyEarly) {
+      expect(firstBotReadyAt!).toBeGreaterThanOrEqual(start + discussionSeconds * 550);
+      expect(firstBotReadyAt!).toBeLessThan(view.deadline);
+    }
   });
 
   test('a BASIC wolf uses the human pack member’s first target and confirms it before timeout', async () => {

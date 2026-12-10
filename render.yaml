@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: ma-soi
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start -w @masoi/server
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: DATA_DIR
+        value: /var/data
+      - key: ELECTRON_SKIP_BINARY_DOWNLOAD
+        value: '1'

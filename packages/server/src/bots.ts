@@ -125,7 +125,7 @@ export function botDecision(view: PlayerView, revealMayor: boolean): Decision | 
 }
 
 export class BotManager {
-  private readonly timers = new Map<PlayerId, NodeJS.Timeout>();
+  private readonly timers = new Map<PlayerId, { timer: NodeJS.Timeout; readyAt?: number }>();
   private readonly pending = new Set<PlayerId>();
   private readonly minDelay: number;
   private readonly maxDelay: number;
@@ -135,21 +135,30 @@ export class BotManager {
     [this.minDelay, this.maxDelay] = typeof delay === 'number' ? [delay, delay] : delay;
   }
 
-  sync(actionable: Set<PlayerId>, submit: (id: PlayerId) => Promise<void>): void {
-    for (const [id, timer] of this.timers) {
-      if (actionable.has(id)) continue;
+  discussionReadyAt(id: PlayerId, gameId: string, deadline: number, seconds: number, humansReady: boolean): number {
+    const duration = seconds * 1000;
+    const start = deadline - duration;
+    const fraction = 0.55 + 0.30 * seededNumber(this.seed + ':ready:' + gameId + ':' + deadline + ':' + id, 0);
+    return humansReady ? start : start + Math.ceil(duration * fraction);
+  }
+
+  sync(actionable: Map<PlayerId, number | undefined>, now: number, submit: (id: PlayerId) => Promise<void>): void {
+    for (const [id, { timer, readyAt }] of this.timers) {
+      if (actionable.has(id) && actionable.get(id) === readyAt) continue;
       clearTimeout(timer);
       this.timers.delete(id);
     }
-    for (const id of actionable) {
+    for (const [id, readyAt] of actionable) {
       if (this.timers.has(id) || this.pending.has(id)) continue;
-      const delay = this.minDelay + Math.floor(seededNumber(this.seed, this.delayCounter++)
-        * (this.maxDelay - this.minDelay + 1));
-      this.timers.set(id, setTimeout(() => {
+      const delay = readyAt === undefined
+        ? this.minDelay + Math.floor(seededNumber(this.seed, this.delayCounter++) * (this.maxDelay - this.minDelay + 1))
+        : Math.min(2 ** 31 - 1, Math.max(0, readyAt - now));
+      const timer = setTimeout(() => {
         this.timers.delete(id);
         this.pending.add(id);
         void submit(id);
-      }, delay));
+      }, delay);
+      this.timers.set(id, { timer, readyAt });
     }
   }
 
@@ -158,7 +167,7 @@ export class BotManager {
   }
 
   stop(): void {
-    for (const timer of this.timers.values()) clearTimeout(timer);
+    for (const { timer } of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
   }
 }

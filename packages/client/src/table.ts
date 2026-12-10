@@ -30,14 +30,15 @@ export function table(view: LivingView, seats: readonly PublicSeat[], ui: TableS
   const votes = view.votes.slice(-3).reverse();
   return el('main', { class: 'page table' }, phase,
     el('div', { class: 'table-layout' },
-      el('div', { class: 'table-place' }, ring, roleCard(view, ui), rules,
+      el('div', { class: 'stack table-tasks', 'data-key': view.gameId + ':' + view.round + ':' + view.phase }, ...tasks(view, ui)),
+      el('div', { class: 'table-place', 'data-key': 'place' }, ring, roleCard(view, ui), rules,
         view.twinId || view.loverId || view.wolfTeammates?.length
           ? el('div', { class: 'relationships' },
             view.twinId ? el('p', {}, 'Sinh Đôi cùng bạn · ' + names(view.twinId)) : null,
             view.loverId ? el('p', {}, 'Người yêu · ' + names(view.loverId)) : null,
             view.wolfTeammates?.length ? el('p', {}, 'Bầy Sói · ' + view.wolfTeammates.map(names).join(', ')) : null)
           : null),
-      el('div', { class: 'stack table-actions' }, ...tasks(view, ui),
+      el('div', { class: 'stack table-extras', 'data-key': 'extras' },
         view.canRevealRole && button('Công khai vai Thị Trưởng', () => ui.confirm('Công khai vai?',
           'Cả làng sẽ biết bạn là Thị Trưởng.', 'Công khai', () => ui.command({ type: 'REVEAL_ROLE' })),
         { 'data-focus': 'mayor' }),
@@ -65,6 +66,7 @@ function tableSeats(view: LivingView, seats: readonly PublicSeat[], command: Com
       seat.revealedRole ? el('small', { class: 'seat-reveal' }, emblem(seat.revealedRole), revealed) : null);
     const eligible = !!vote && !vote.ballot.locked && vote.candidates.includes(seat.id);
     const row = el('li', {
+      'data-key': seat.id,
       class: 'table-seat seat-' + seat.status.toLowerCase() + (seat.connected === false ? ' seat-offline' : '')
         + (seat.id === view.self.id ? ' seat-self' : '') + (vote?.ballot.selection === seat.id ? ' seat-selected' : ''),
       title: seat.name + ' · ' + status + (revealed ? ' · ' + revealed : ''),
@@ -93,12 +95,7 @@ function roleCard(view: LivingView, ui: TableState): HTMLElement {
   const toggleRole = button(el('span', { class: 'role-flipper' }, back, front), () => {
     ui.roleOpen = !ui.roleOpen;
     ui.roleRevealedAt = null;
-    toggleRole.classList.remove('first-flip');
-    toggleRole.classList.toggle('is-open', ui.roleOpen);
-    toggleRole.setAttribute('aria-expanded', String(ui.roleOpen));
-    toggleRole.setAttribute('aria-label', ui.roleOpen ? 'Ẩn vai ' + roleName(view.self.role) : 'Xem vai của bạn');
-    back.setAttribute('aria-hidden', String(ui.roleOpen));
-    front.setAttribute('aria-hidden', String(!ui.roleOpen));
+    ui.rerender();
   }, { class: 'role-card' + (ui.roleOpen ? ' is-open' : '') + (revealing ? ' first-flip' : ''),
     style: revealing ? '--flip-delay:' + -elapsed + 'ms' : undefined,
     'data-focus': 'role-card', 'aria-expanded': ui.roleOpen ? 'true' : 'false',
@@ -126,11 +123,16 @@ function tasks(view: LivingView, ui: TableState): HTMLElement[] {
           (task.noise.retries ?? 0) > 0 && el('p', { class: 'warning', role: 'status' }, 'Chưa đúng. Hãy thử lại.'),
           requiredWarning());
         noise.classList.add('parchment');
+        noise.dataset.key = 'noise';
         if (ui.noiseShakes) noise.classList.add('shake');
         return [noise];
       }
       const active = task.steps.filter((step) => step.kind !== 'DONE');
-      return active.length ? active.map((step) => nightPanel(step, name, ui))
+      return active.length ? active.map((step) => {
+        const ability = nightPanel(step, name, ui);
+        ability.dataset.key = step.id;
+        return ability;
+      })
         : [panel('Đang chờ bình minh', placeholder('Bạn đã hoàn tất thao tác của mình.'))];
     }
     case 'VOTE': {
@@ -141,11 +143,11 @@ function tasks(view: LivingView, ui: TableState): HTMLElement[] {
         'aria-pressed': ballot.selection === null ? 'true' : 'false', disabled: ballot.locked, 'data-focus': 'skip-vote',
       }));
       return [panel(view.phase === 'REVOTE' ? 'Chọn trong số người hòa phiếu' : 'Chọn người để bỏ phiếu',
-        voteWarning(view.deadline), options, ballotAction(ballot, view, ui,
+        voteWarning(view), options, ballotAction(ballot, view, ui,
           ballot.selection === null ? 'Bỏ qua' : ballot.selection ? name(ballot.selection) : ''))];
     }
-    case 'JUDGMENT': return [panel('Phán xét', voteWarning(view.deadline), ...task.candidates.map(({ candidateId, ballot }) =>
-      el('section', { class: 'judgment' }, el('h3', {}, name(candidateId)),
+    case 'JUDGMENT': return [panel('Phán xét', voteWarning(view), ...task.candidates.map(({ candidateId, ballot }) =>
+      el('section', { class: 'judgment', 'data-key': candidateId }, el('h3', {}, name(candidateId)),
         el('div', { class: 'actions' }, ...(['DEATH', 'LIFE'] as const).map((choice) => button(
           choice === 'DEATH' ? 'CHẾT' : 'SỐNG', () => ui.command({ type: 'SELECT_JUDGMENT', candidateId, choice }), {
             disabled: ballot.locked, 'aria-pressed': choice === ballot.selection ? 'true' : 'false',
@@ -157,9 +159,14 @@ function tasks(view: LivingView, ui: TableState): HTMLElement[] {
 }
 
 const requiredWarning = () => el('p', { class: 'warning' }, 'Bạn phải hoàn tất thao tác này để trận đấu tiếp tục.');
-const voteWarning = (deadline: number | null) => el('p', { class: 'warning vote-warning' }, deadline === null
-  ? 'Chọn chưa phải là bỏ phiếu. Bấm Bỏ phiếu để gửi lựa chọn.'
-  : 'Chọn chưa phải là bỏ phiếu — hết giờ mà chưa khoá sẽ tính là bỏ qua');
+function voteWarning({ deadline, voteStyle }: LivingView): HTMLElement {
+  const message = deadline === null
+    ? 'Chọn chưa phải là bỏ phiếu — phải bấm Bỏ phiếu, phiếu đã gửi không đổi được'
+    : voteStyle === 'LOCK_UNLOCK'
+      ? 'Chọn chưa phải là bỏ phiếu — hết giờ mà chưa khoá sẽ tính là bỏ qua'
+      : 'Chọn chưa phải là bỏ phiếu — phải bấm Bỏ phiếu, hết giờ mà chưa gửi sẽ tính là bỏ qua';
+  return el('p', { class: 'warning vote-warning' }, message);
+}
 
 function pickList(
   ids: string[], name: (id: string) => string, selected: readonly (string | null)[],

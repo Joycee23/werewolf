@@ -100,6 +100,7 @@ describe('protection and potions', () => {
   it('allows self-protection, rejects immediate repeats and resets after a skipped night', () => {
     const game = new Game({ WEREWOLF: 1, BODYGUARD: 1, VILLAGER: 4 });
     const guard = game.id('BODYGUARD');
+    expect(game.steps(guard)).toMatchObject([{ kind: 'BODYGUARD', targets: expect.arrayContaining([guard]) }]);
     const protect = { actorId: guard, type: 'USE_ABILITY', stepId: 'PROTECT', input: { targetId: guard } } as const;
     game.act(protect).night(guard);
     expect(game.player(guard).status).toBe('ALIVE');

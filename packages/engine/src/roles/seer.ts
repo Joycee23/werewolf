@@ -5,11 +5,14 @@ import type { RoleDefinition } from './registry.js';
 export const seer: RoleDefinition = {
   implemented: true,
   nightSteps: () => [{ id: 'INSPECT', required: false }],
-  abilityView: (state, _player, task) => ({
-    id: task.id, kind: 'SEER', targets: livingPlayers(state).map((player) => player.id), optional: true,
+  abilityView: (state, player, task) => ({
+    id: task.id, kind: 'SEER', optional: true,
+    targets: livingPlayers(state).filter(({ id }) => id !== player.id).map(({ id }) => id),
   }),
-  confirmAbility: (state, _player, _task, { targetId }) => {
-    if (!isLiving(state, targetId)) reject('INVALID_TARGET', 'Tiên Tri phải chọn một người còn sống.');
+  confirmAbility: (state, player, _task, { targetId }) => {
+    if (targetId === player.id || !isLiving(state, targetId)) {
+      reject('INVALID_TARGET', 'Tiên Tri phải chọn một người chơi khác còn sống.');
+    }
     return { targetId };
   },
   afterNight: (state, player) => {

@@ -31,16 +31,16 @@ export function settingsGroups(
     if (current[key] === null) return el('p', { class: 'field' }, label, el('span', { class: 'muted' }, 'Không giới hạn'));
     const input = el('input', { type: 'number', min: .001, step: .001, value: current[key], disabled: lock,
       'data-focus': label });
-    input.addEventListener('input', () => change?.(key, input.valueAsNumber));
+    input.oninput = (event) => change?.(key, (event.currentTarget as HTMLInputElement).valueAsNumber);
     return el('label', { class: 'field' }, label, input);
   }
   function group(id: Group, label: string, ...children: (HTMLElement | false)[]) {
     const details = el('details', { class: 'settings-group', open: open.has(id) },
       el('summary', {}, label), el('div', { class: 'settings-fields' }, ...children));
-    details.querySelector('summary')?.addEventListener('click', () => {
-      if (details.open) open.delete(id);
+    details.querySelector('summary')!.onclick = (event) => {
+      if ((event.currentTarget as HTMLElement).closest('details')!.open) open.delete(id);
       else open.add(id);
-    });
+    };
     return details;
   }
   const v30 = current.ruleMode === 'V30';
@@ -96,20 +96,20 @@ export function lobbyScreen(options: {
       !seat.connected && 'Mất kết nối'].filter(Boolean).join(' · ');
     const label = el('div', { class: 'seat-label' }, el('strong', {}, seat.name), tags ? el('small', {}, tags) : null);
     const controls = el('div', { class: 'seat-controls' });
-    const row = el('li', { draggable: host ? 'true' : undefined }, avatar(seat.name, seat.seat), label, controls);
+    const row = el('li', { 'data-key': seat.id, draggable: host ? 'true' : undefined }, avatar(seat.name, seat.seat), label, controls);
     if (host) {
-      row.addEventListener('dragstart', (event) => {
+      row.ondragstart = (event) => {
         event.dataTransfer?.setData('application/x-masoi-seat', seat.id);
         if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-      });
-      row.addEventListener('dragover', (event) => {
+      };
+      row.ondragover = (event) => {
         if (event.dataTransfer?.types.includes('application/x-masoi-seat')) event.preventDefault();
-      });
-      row.addEventListener('drop', (event) => {
+      };
+      row.ondrop = (event) => {
         event.preventDefault();
         const id = event.dataTransfer?.getData('application/x-masoi-seat');
         if (id) move(id, index);
-      });
+      };
       controls.append(
         button('↑', () => move(seat.id, index - 1), { disabled: index === 0, class: 'icon-button',
           'aria-label': 'Đưa ' + seat.name + ' lên một ghế', 'data-focus': 'up:' + seat.id }),
@@ -138,11 +138,13 @@ export function lobbyScreen(options: {
   const issues = view.setupIssues ?? [];
   const roles = el('ul', { class: 'role-list' }, ...ROLE_IDS.filter((role) => host || view.settings.roles[role] > 0)
     .map((role) => roleRow(role, view, host, busy, send)));
-  const size = options.presetSize ?? Math.max(4, seats.length);
+  const size = options.presetSize ?? seats.length;
+  const presetOptions: SettingOption[] = Array.from({ length: MAX_ROOM_PLAYERS - 3 }, (_, i) =>
+    [String(i + 4), (i + 4) + ' người chơi']);
+  if (seats.length < 4) presetOptions.unshift([String(seats.length), seats.length + ' người chơi · Chưa có bộ vai']);
   const presets = host && el('div', { class: 'preset-actions' },
-    selectField('Bộ vai gợi ý', String(size), Array.from({ length: MAX_ROOM_PLAYERS - 3 }, (_, i) =>
-      [String(i + 4), (i + 4) + ' người chơi']), (value) => options.setPresetSize(Number(value))),
-    button('Áp dụng', () => send({ type: 'APPLY_PRESET', playerCount: size }), { disabled: busy, 'data-focus': 'preset' }));
+    selectField('Bộ vai gợi ý', String(size), presetOptions, (value) => options.setPresetSize(Number(value))),
+    button('Áp dụng', () => send({ type: 'APPLY_PRESET', playerCount: size }), { disabled: busy || size < 4, 'data-focus': 'preset' }));
   const rolePanel = panel('Bộ vai', selection,
     issues.length ? el('ul', { class: 'warnings' }, ...issues.map((issue) => el('li', {}, issue))) : null, presets, roles);
   const settingsPanel = settingsForm && panel('Cài đặt phòng', settingsGroups(settingsForm.settings, settingsForm.openGroups,
@@ -189,7 +191,7 @@ function roleRow(role: RoleId, { settings }: LobbyView, host: boolean, busy: boo
     el('output', { 'aria-label': 'Số vai ' + roleName(role) }, String(count)),
     host && button('+', () => apply(increase), { 'aria-label': 'Thêm ' + roleName(role), disabled: busy || count >= limit,
       'data-focus': 'plus:' + role }));
-  return el('li', {}, emblem(role), el('span', { class: 'role-list-name' }, roleName(role)), controls);
+  return el('li', { 'data-key': role }, emblem(role), el('span', { class: 'role-list-name' }, roleName(role)), controls);
 }
 
 export function avatar(name: string, seat: number): HTMLElement {
@@ -213,7 +215,7 @@ export function hostPanel(options: {
       const pending = view.pendingPlayerIds.includes(seat.id);
       const disconnected = view.disconnectedPlayerIds.includes(seat.id);
       const status = seat.status === 'DEAD' ? 'Đã chết' : seat.status === 'REMOVED' ? 'Đã bị loại' : 'Còn sống';
-      return el('li', {}, avatar(seat.name, seat.seat), el('div', { class: 'seat-label' }, el('strong', {}, seat.name),
+      return el('li', { 'data-key': seat.id }, avatar(seat.name, seat.seat), el('div', { class: 'seat-label' }, el('strong', {}, seat.name),
         el('small', {}, [status, pending && 'Đang chờ thao tác', disconnected && 'Mất kết nối'].filter(Boolean).join(' · '))),
         (seat.status === 'ALIVE' || (seat.status === 'DEAD' && pending)) && seat.id !== selfId && button('Loại', () =>
           confirm('Loại người chơi', 'Loại ' + seat.name + ' khỏi trận này?', 'Loại người chơi',

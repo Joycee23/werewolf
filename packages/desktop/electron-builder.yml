@@ -4,6 +4,9 @@ artifactName: 'MaSoi-Setup-${version}.${ext}'
 directories:
   output: release
   buildResources: build
+electronDownload:
+  cache: ../../node_modules/.cache/electron
+npmRebuild: false
 files:
   - dist/**/*.js
 extraResources:

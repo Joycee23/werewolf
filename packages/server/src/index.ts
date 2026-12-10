@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,7 +37,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw new Error('PORT không hợp lệ.');
   const onError = options.onError ?? console.error;
   const directory = resolve(options.clientDist ?? DEFAULT_CLIENT_DIST);
-  const store = new RoomStore(options.databasePath ?? resolve(process.env.DATA_DIR ?? '.data', 'masoi.db'));
+  const store = new RoomStore(options.databasePath ?? resolve(dataDirectory(), 'masoi.db'));
   let rooms: RoomManager;
   try {
     rooms = new RoomManager(store, options);
@@ -139,4 +140,11 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   }
   http.on('error', onError);
   return { port: (http.address() as { port: number }).port, close };
+}
+
+function dataDirectory(): string {
+  const configured = process.env.DATA_DIR;
+  // Render's free service has no mount. Use its writable, ephemeral workspace.
+  if (process.env.RENDER === 'true' && configured === '/var/data' && !existsSync(configured)) return '.data';
+  return configured ?? '.data';
 }

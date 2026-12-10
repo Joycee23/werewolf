@@ -5,12 +5,14 @@ import type { RoleDefinition } from './registry.js';
 export const wolfSeer: RoleDefinition = {
   implemented: true,
   nightSteps: () => [{ id: 'FIND_SEER', required: false }],
-  abilityView: (state, _player, task) => ({
+  abilityView: (state, player, task) => ({
     id: task.id, kind: 'WOLF_SEER', optional: true,
-    targets: livingPlayers(state).map(({ id }) => id),
+    targets: livingPlayers(state).filter(({ id }) => id !== player.id).map(({ id }) => id),
   }),
-  confirmAbility: (state, _player, _task, { targetId }) => {
-    if (!isLiving(state, targetId)) reject('INVALID_TARGET', 'Sói Pháp Sư phải chọn một người còn sống.');
+  confirmAbility: (state, player, _task, { targetId }) => {
+    if (targetId === player.id || !isLiving(state, targetId)) {
+      reject('INVALID_TARGET', 'Sói Pháp Sư phải chọn một người chơi khác còn sống.');
+    }
     return { targetId };
   },
   afterNight: (state, player) => {

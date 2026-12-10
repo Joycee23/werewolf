@@ -271,6 +271,14 @@ describe('Wolf Cub and Big Bad Wolf', () => {
 });
 
 describe('Vampire and Wolf Seer', () => {
+  it.each([['SEER', 'INSPECT'], ['WOLF_SEER', 'FIND_SEER']] as const)('%s cannot inspect themself', (role, stepId) => {
+    const game = new Game({ WEREWOLF: 1, WOLF_SEER: 1, SEER: 1, VILLAGER: 4 });
+    const actorId = game.id(role);
+    const step = game.steps(actorId).find(({ id }) => id === stepId);
+    expect(step).toMatchObject({ kind: role, targets: game.ids().filter((id) => id !== actorId) });
+    game.rejects({ type: 'USE_ABILITY', actorId, stepId, input: { targetId: actorId } }, 'INVALID_TARGET');
+  });
+
   it('shows Vampire to the Seer and applies wolf immunity and optional Vampire damage', () => {
     const game = new Game({ WEREWOLF: 1, VAMPIRE: 1, SEER: 1, VILLAGER: 4 });
     const vampire = game.id('VAMPIRE');

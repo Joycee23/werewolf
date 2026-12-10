@@ -9,7 +9,7 @@ import type { ChatChannel, ClientMessage, ClientCommand, GameSettings, LivingVie
 import { glyph } from './art.js';
 import { Connection, preferences } from './connection.js';
 import type { Status } from './connection.js';
-import { button, el, heading, panel, placeholder, replaceKeepingFocus } from './dom.js';
+import { button, el, heading, panel, patchContent, placeholder } from './dom.js';
 import { hostPanel, lobbyScreen } from './lobby.js';
 import type { Confirm, Group, SettingsForm } from './lobby.js';
 import { countdown, phases, screenFor, websocketAddress } from './model.js';
@@ -38,9 +38,9 @@ const modal = el('dialog', { class: 'modal', 'aria-labelledby': 'modal-title' })
 app.append(siteHeader, content, notice, drawer, modal);
 const scene = new VillageScene(document.querySelector<HTMLCanvasElement>('#village')!);
 
-const defaultAddress = import.meta.env.VITE_SERVER_URL || import.meta.env.MASOI_SERVER_URL
-  || (location.protocol === 'http:' || location.protocol === 'https:'
-    ? location.origin + (import.meta.env.DEV ? '/socket' : '') : '');
+const defaultAddress = location.protocol === 'file:'
+  ? (import.meta.env.MASOI_SERVER_URL?.trim() || 'http://localhost:8787')
+  : (import.meta.env.VITE_SERVER_URL || location.origin + (import.meta.env.DEV ? '/socket' : ''));
 let name = preferences.name;
 let address = preferences.address ?? defaultAddress;
 let codeInput = '';
@@ -89,7 +89,7 @@ function showStatus(value: Status): void {
 const connection = new Connection(showStatus, receive);
 
 function scheduleRender(): void {
-  if (renderId === undefined) renderId = window.setTimeout(render, 0);
+  if (renderId === undefined) renderId = window.requestAnimationFrame(render);
 }
 
 function notify(message: string): void {
@@ -147,6 +147,7 @@ function receive(message: ServerMessage): void {
     case 'LOBBY': {
       if (own) resetRoom();
       own = undefined;
+      if (lobby?.seats.length !== message.view.seats.length) presetSize = undefined;
       lobby = message.view;
       if (lobby.hostId === playerId) {
         if (!settingsForm) settingsForm = { settings: lobby.settings, openGroups: new Set(['basic']), dirty: false };
@@ -299,17 +300,18 @@ function chatPanel(channel: ChatChannel): HTMLElement {
     ...log.map((item) => el('li', {}, el('strong', {}, item.name), el('p', {}, item.text))));
   const input = el('input', { name: 'chat', autocomplete: 'off', maxlength: MAX_CHAT_LENGTH, placeholder: 'Nhập tin nhắn',
     'aria-label': 'Tin nhắn', 'data-focus': 'chat:' + channel, value: chatDraft.get(channel) ?? '', required: true });
-  input.addEventListener('input', () => chatDraft.set(channel, input.value));
+  input.oninput = (event) => chatDraft.set(channel, (event.currentTarget as HTMLInputElement).value);
   const form = el('form', { class: 'chat-form' }, input, el('button', { type: 'submit', class: 'primary' }, 'Gửi'));
-  form.addEventListener('submit', (event) => {
+  form.onsubmit = (event) => {
     event.preventDefault();
+    const input = (event.currentTarget as HTMLFormElement).querySelector('input')!;
     const text = input.value.trim();
     if (!text) return;
     if (connection.send({ type: 'CHAT', text })) {
       input.value = '';
       chatDraft.delete(channel);
     } else notify('Chưa kết nối với máy chủ. Vui lòng thử lại.');
-  });
+  };
   return el('div', { class: 'chat-content' }, scroll,
     !log.length && placeholder('Chưa có tin nhắn.'), form);
 }
@@ -343,7 +345,7 @@ function renderDrawer(): void {
   }
   const saved = readChatScroll(drawerBody);
   drawerTitle.textContent = kind === 'HOST' ? 'Quản lý trận' : chatNames[kind];
-  replaceKeepingFocus(drawerBody, kind === 'HOST' ? hostPanel({
+  patchContent(drawerBody, kind === 'HOST' ? hostPanel({
     view: host!, selfId: playerId, phase: phases[host!.phase], send, confirm, openGroups: hostGroups,
   }) : chatPanel(kind));
   restoreChatScroll(drawerBody, saved);
@@ -372,47 +374,52 @@ function home(): HTMLElement {
     spellcheck: 'false', placeholder: 'https://may-chu.example', 'data-focus': 'address' });
   const code = el('input', { name: 'room', value: codeInput, maxlength: 6, autocapitalize: 'characters', autocomplete: 'off',
     spellcheck: 'false', placeholder: 'Nhập 6 ký tự', 'data-focus': 'room-code', class: 'code-input' });
-  nameInput.addEventListener('input', () => { name = nameInput.value; });
-  addressInput.addEventListener('input', () => { address = addressInput.value; });
-  code.addEventListener('input', () => { code.value = codeInput = code.value.toUpperCase(); });
+  nameInput.oninput = (event) => { name = (event.currentTarget as HTMLInputElement).value; };
+  addressInput.oninput = (event) => { address = (event.currentTarget as HTMLInputElement).value; };
+  code.oninput = (event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    input.value = codeInput = input.value.toUpperCase();
+  };
   const form = el('form', { class: 'home-form' },
     el('label', { class: 'field' }, 'Tên của bạn', nameInput),
     el('label', { class: 'field' }, 'Địa chỉ máy chủ', addressInput),
     el('button', { type: 'submit', value: 'create', class: 'primary home-create', 'data-focus': 'create' }, 'Tạo phòng', glyph('arrow')),
     el('div', { class: 'join-form' }, el('label', { class: 'field' }, 'Mã phòng', code),
       el('button', { type: 'submit', value: 'join', 'data-focus': 'join' }, 'Vào phòng')));
-  form.addEventListener('submit', (event) => {
+  form.onsubmit = (event) => {
     event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
     const cleanName = name.trim();
     const codeValue = codeInput.trim().toUpperCase();
     const join = (event.submitter as HTMLButtonElement | null)?.value === 'join';
     if (!cleanName) {
       notify('Hãy nhập tên của bạn.');
-      nameInput.focus();
+      form.querySelector<HTMLInputElement>('[name="name"]')?.focus();
       return;
     }
     const url = websocketAddress(address || defaultAddress);
     if (!url) {
       notify('Hãy nhập địa chỉ máy chủ hợp lệ.');
-      addressInput.focus();
+      form.querySelector<HTMLInputElement>('[name="address"]')?.focus();
       return;
     }
     if (join && !new RegExp('^[' + ROOM_CODE_ALPHABET + ']{6}$').test(codeValue)) {
       notify('Hãy nhập đúng mã phòng gồm 6 ký tự.');
-      code.focus();
+      form.querySelector<HTMLInputElement>('[name="room"]')?.focus();
       return;
     }
     preferences.address = address.trim() || null;
     preferences.name = cleanName;
     connection.configure(url);
     connection.enter(join ? { type: 'JOIN_ROOM', name: cleanName, code: codeValue } : { type: 'CREATE_ROOM', name: cleanName });
-  });
-  code.addEventListener('keydown', (event) => {
+  };
+  code.onkeydown = (event) => {
     if (event.key === 'Enter') {
       event.preventDefault();
+      const form = (event.currentTarget as HTMLInputElement).form!;
       form.requestSubmit(form.querySelector<HTMLButtonElement>('[value="join"]')!);
     }
-  });
+  };
   return el('main', { class: 'home page' }, el('div', { class: 'home-intro' },
     el('h1', {}, 'Ma Sói'), el('p', {}, 'Tập hợp bạn bè quanh lửa trại. Khi đêm xuống, Ma Sói thức giấc.')),
     el('section', { class: 'home-entry panel' }, heading('Vào làng'), form));
@@ -428,7 +435,7 @@ function updateClocks(): void {
 window.setInterval(updateClocks, 200);
 
 function render(): void {
-  if (renderId !== undefined) clearTimeout(renderId);
+  if (renderId !== undefined) window.cancelAnimationFrame(renderId);
   renderId = undefined;
   const screen = screenFor(lobby, own);
   const kind = screen.kind;
@@ -437,7 +444,7 @@ function render(): void {
   document.body.classList.toggle('is-dead', dead);
   document.body.dataset.screen = kind.toLowerCase();
   const chat = kind === 'TABLE' ? availableChat(screen.view) : undefined;
-  replaceKeepingFocus(toolsNode, el('div', { class: 'toolbar-links' },
+  patchContent(toolsNode, el('div', { class: 'toolbar-links' },
     chat ? button('Trò chuyện', () => showDrawer(chat), { class: 'quiet', 'data-focus': 'chat-drawer' }) : null,
     kind === 'TABLE' && host ? button('Quản lý trận', () => showDrawer('HOST'), { class: 'quiet', 'data-focus': 'host-drawer' }) : null));
   const oldScroll = readChatScroll(content);
@@ -455,12 +462,13 @@ function render(): void {
     case 'END': page = endScreen(screen.view, canRestart, (toLobby) => send({ type: 'RESTART_GAME', toLobby })); break;
   }
   const previous = content.firstElementChild?.className;
-  replaceKeepingFocus(content, page);
+  page.dataset.key = kind;
+  page.querySelector('h1,h2')?.setAttribute('tabindex', '-1');
+  patchContent(content, page);
   if (previous !== page.className) {
     window.scrollTo(0, 0);
     if (previous !== undefined) {
-      const main = page.querySelector<HTMLElement>('h1,h2');
-      main?.setAttribute('tabindex', '-1');
+      const main = content.querySelector<HTMLElement>('h1,h2');
       if (!drawer.open && !modal.open) main?.focus({ preventScroll: true });
     }
   }

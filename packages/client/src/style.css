@@ -150,8 +150,9 @@ time[data-deadline] { display: inline-block; justify-self: start; background: #1
 .table-layout, .table-place { display: grid; gap: 14px; min-width: 0; }
 .table-layout { margin-top: 5px; align-items: start; }
 .table-place { align-content: start; gap: 9px; }
+.table-extras:empty { display: none; }
 .ring-scroll { overflow-x: auto; overflow-y: hidden; }
-.seat-ring { height: clamp(290px, 42vh, 420px); min-width: var(--board-min); position: relative; isolation: isolate; }
+.seat-ring { height: clamp(240px, 38vh, 360px); min-width: var(--board-min); position: relative; isolation: isolate; }
 .seat-ring-large { min-height: calc(var(--board-min) * .76); }
 .ring-ground { position: absolute; inset: 16% 10% 18%; border: 1px solid #c0a38160; border-radius: 50%; box-shadow: inset 0 0 0 10px #0e1a2b22, 0 19px 50px #09121e65; background: radial-gradient(ellipse, transparent 15%, #141a226b 82%); z-index: -1; pointer-events: none; }
 .fire-anchor { position: absolute; width: 1px; height: 1px; left: 50%; top: 48%; }
@@ -250,12 +251,18 @@ dialog::backdrop { background: #080e1cb3; }
   .home-intro { padding-top: 14px; }
   .home-entry { justify-self: end; }
   .lobby-layout { grid-template-columns: minmax(265px, .82fr) minmax(0, 1.4fr); gap: 20px; }
-  .table-layout { grid-template-columns: minmax(0, 1.37fr) minmax(280px, 1fr); gap: 20px; }
-  .table-place { gap: 12px; }
+  .table-layout {
+    grid-template-columns: minmax(0, 1.37fr) minmax(280px, 1fr);
+    grid-template-areas: "place tasks" "place extras";
+    grid-template-rows: auto 1fr;
+    gap: 14px 20px;
+  }
+  .table-place { grid-area: place; gap: 12px; }
+  .table-tasks { grid-area: tasks; margin-top: 12px; }
+  .table-extras { grid-area: extras; }
   .seat-ring { height: clamp(340px, 56vh, 510px); }
   .table-seat .avatar { width: 40px; height: 40px; }
   .table-seat-name { font-size: .8rem; }
-  .table-actions { margin-top: 12px; }
 }
 @media (min-width: 980px) {
   .home { grid-template-columns: minmax(0, 1fr) minmax(0, 400px); }
