@@ -15,4 +15,11 @@ export default [
       include: ['packages/engine/test/**/*.test.ts'],
     },
   },
+  {
+    extends: true,
+    test: {
+      name: 'server',
+      include: ['packages/server/test/**/*.test.ts'],
+    },
+  },
 ] satisfies TestProjectConfiguration[];

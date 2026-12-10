@@ -9,5 +9,19 @@
       "default": "./dist/index.js"
     }
   },
-  "scripts": { "build": "tsc -b" }
+  "scripts": {
+    "dev": "tsx watch --tsconfig ../../tsconfig.json src/main.ts",
+    "start": "node dist/main.js",
+    "build": "tsc -b"
+  },
+  "dependencies": {
+    "@masoi/engine": "0.1.0",
+    "@masoi/shared": "0.1.0",
+    "better-sqlite3": "^12.0.0",
+    "ws": "^8.0.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.0.0",
+    "@types/ws": "^8.0.0"
+  }
 }

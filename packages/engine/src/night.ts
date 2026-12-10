@@ -80,10 +80,12 @@ export function nightStepsFor(state: GameState, player: PlayerState): NightStepV
   const selection = pack.selections.find(({ playerId }) => playerId === player.id);
   if (selection) {
     const options = pack.finalized ? undefined : packOptions(state, selection);
+    const firstPick = !pack.finalized && pack.selections.length > 1 ? firstPackPick(state) : undefined;
     views.push(pack.finalized ? { id: 'WOLF_TARGET', kind: 'DONE' } : {
       id: 'WOLF_TARGET', kind: 'WOLF_TARGET', targets: packTargets(state),
       selected: selection.target, confirmed: selection.confirmed,
       ...(options ? { options } : {}),
+      ...(firstPick ? { firstPick } : {}),
     });
   }
   for (const task of abilities.filter(({ playerId }) => playerId === player.id)) {
@@ -100,6 +102,21 @@ export function nightStepsFor(state: GameState, player: PlayerState): NightStepV
     if (view) views.push(view);
   }
   return views;
+}
+
+function firstPackPick(state: GameState): Extract<NightStepView, { kind: 'WOLF_TARGET' }>['firstPick'] {
+  // Share the earliest current plan with the pack, including when a human picks first.
+  const picks = new Map(state.night!.pack.selections.map((pick) => [pick.playerId, pick]));
+  for (const { entry } of state.log) {
+    if (entry.round !== state.round || entry.type !== 'WOLF_PICK' || typeof entry.playerId !== 'string') continue;
+    const pick = picks.get(entry.playerId);
+    if (!pick || pick.target === null) continue;
+    return {
+      targetId: pick.target,
+      ...(pick.extraTargetIds ? { extraTargetIds: pick.extraTargetIds } : {}),
+      ...(pick.sacrificeCub ? { sacrificeCub: true } : {}),
+    };
+  }
 }
 
 export function actOnAbility(

@@ -9,12 +9,15 @@
     "packages/*"
   ],
   "scripts": {
+    "dev": "tsx watch packages/server/src/main.ts",
+    "start": "node packages/server/dist/main.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "npm run build --workspaces"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "tsx": "^4.0.0",
     "typescript": "~5.9.3",
     "vite": "^7.3.0",
     "vitest": "^5.1.2"

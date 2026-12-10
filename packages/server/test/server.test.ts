@@ -1,0 +1,505 @@
+import { EventEmitter, once } from 'node:events';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { join, resolve } from 'node:path';
+import Database from 'better-sqlite3';
+import { WebSocket } from 'ws';
+import { afterEach, describe, expect, test } from 'vitest';
+import { defaultSettings, ROOM_CODE_ALPHABET } from '@masoi/shared';
+import type { ClientMessage, LivingView, PlayerCommand, PlayerView, ServerMessage } from '@masoi/shared';
+import { startServer } from '../src/index.js';
+import type { RunningServer, ServerOptions } from '../src/index.js';
+
+type Message<T extends ServerMessage['type']> = Extract<ServerMessage, { type: T }>;
+
+class Client {
+  private readonly events = new EventEmitter();
+  readonly messages: ServerMessage[] = [];
+  session!: Message<'SESSION'>;
+
+  constructor(readonly socket: WebSocket) {
+    socket.on('message', (data) => {
+      const message = JSON.parse(data.toString()) as ServerMessage;
+      this.messages.push(message);
+      if (message.type === 'SESSION') this.session = message;
+      this.events.emit('message', message);
+    });
+  }
+
+  send(message: ClientMessage): void {
+    this.socket.send(JSON.stringify(message));
+  }
+
+  command(command: PlayerCommand): void {
+    this.send({ type: 'COMMAND', command });
+  }
+
+  async next<T extends ServerMessage['type']>(
+    type: T, match: (message: Message<T>) => boolean = () => true, after = 0,
+  ): Promise<Message<T>> {
+    const matches = (message: ServerMessage): message is Message<T> => message.type === type && match(message as Message<T>);
+    const found = this.messages.slice(after).find(matches);
+    if (found) return found;
+    return new Promise((done, fail) => {
+      const timer = setTimeout(() => {
+        this.events.off('message', listener);
+        fail(new Error('Timed out waiting for ' + type + '. Recent messages: '
+          + JSON.stringify(this.messages.slice(-4))));
+      }, 2500);
+      const listener = (message: ServerMessage) => {
+        if (!matches(message)) return;
+        clearTimeout(timer);
+        this.events.off('message', listener);
+        done(message);
+      };
+      this.events.on('message', listener);
+    });
+  }
+
+  ownView(predicate: (view: PlayerView) => boolean = () => true, after = 0): Promise<Message<'VIEW'>> {
+    return this.next('VIEW', ({ view, audience }) => !audience && predicate(view), after);
+  }
+
+  watchViews(onView: (view: PlayerView) => void): void {
+    this.events.on('message', (message: ServerMessage) => {
+      if (message.type === 'VIEW' && !message.audience) onView(message.view);
+    });
+  }
+}
+
+const servers: RunningServer[] = [];
+const sockets: WebSocket[] = [];
+const directories: string[] = [];
+const onError = (error: unknown) => { throw error; };
+
+afterEach(async () => {
+  for (const socket of sockets.splice(0)) socket.terminate();
+  for (const server of servers.splice(0)) await server.close();
+  for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
+});
+
+function fixtureDir(): string {
+  const parent = resolve('.data');
+  mkdirSync(parent, { recursive: true });
+  const directory = mkdtempSync(join(parent, 'server-test-'));
+  directories.push(directory);
+  return directory;
+}
+
+async function server(options: ServerOptions = {}): Promise<RunningServer> {
+  const running = await startServer({
+    databasePath: ':memory:', host: '127.0.0.1', port: 0, seed: () => 'm3-integration', onError, ...options,
+  });
+  servers.push(running);
+  return running;
+}
+
+async function connect(running: RunningServer, message?: ClientMessage): Promise<Client> {
+  const socket = new WebSocket('ws://127.0.0.1:' + running.port);
+  sockets.push(socket);
+  const client = new Client(socket);
+  await once(socket, 'open');
+  if (message) {
+    client.send(message);
+    await client.next('SESSION');
+  }
+  return client;
+}
+
+function create(running: RunningServer): Promise<Client> {
+  return connect(running, { type: 'CREATE_ROOM', name: '  Chủ phòng  ' });
+}
+
+function joinRoom(running: RunningServer, host: Client, number: number): Promise<Client> {
+  return connect(running, { type: 'JOIN_ROOM', code: host.session.code.toLowerCase(), name: 'Người chơi ' + number });
+}
+
+async function addBot(host: Client, size: number): Promise<Message<'LOBBY'>> {
+  const after = host.messages.length;
+  host.send({ type: 'ADD_BOT' });
+  return host.next('LOBBY', ({ view }) => view.seats.length === size, after);
+}
+
+function night(view: PlayerView): view is LivingView & { currentTask: Extract<LivingView['currentTask'], { kind: 'NIGHT' }> } {
+  return view.kind === 'PLAYER' && view.currentTask.kind === 'NIGHT';
+}
+
+function answerNoise(client: Client, view: PlayerView): void {
+  if (!night(view)) throw new Error('Expected a night task.');
+  const { left, operator, right } = view.currentTask.noise;
+  client.command({ type: 'ANSWER_NOISE', answer: operator === '+' ? left + right : left - right });
+}
+
+function wolfTarget(view: PlayerView) {
+  return night(view) ? view.currentTask.steps.find((step) => step.kind === 'WOLF_TARGET') : undefined;
+}
+
+describe('Ma Sói server', () => {
+  test('serves health, static files and the SPA fallback over HTTP', async () => {
+    const fixture = fixtureDir();
+    const clientDist = join(fixture, 'dist');
+    mkdirSync(clientDist);
+    writeFileSync(join(clientDist, 'index.html'), '<!doctype html><title>Ma Sói</title>');
+    writeFileSync(join(clientDist, 'app.js'), 'console.log("Ma Sói")');
+    if (process.platform !== 'win32') {
+      writeFileSync(join(fixture, 'outside.txt'), 'Bên ngoài thư mục web');
+      symlinkSync(join(fixture, 'outside.txt'), join(clientDist, 'outside.txt'), 'file');
+    }
+    const running = await server({ clientDist });
+    const base = 'http://127.0.0.1:' + running.port;
+    expect(await (await fetch(base + '/health')).json()).toEqual({ ok: true });
+    const asset = await fetch(base + '/app.js');
+    expect(asset.headers.get('content-type')).toContain('text/javascript');
+    expect(await asset.text()).toContain('console.log');
+    expect(await (await fetch(base + '/phong/ABCD23')).text()).toContain('<title>Ma Sói</title>');
+    if (process.platform !== 'win32') expect((await fetch(base + '/outside.txt')).status).toBe(404);
+    expect(await (await fetch(base + '/health', { method: 'POST' })).status).toBe(405);
+    const head = await fetch(base + '/app.js', { method: 'HEAD' });
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe('');
+    const missing = await server({ clientDist: join(clientDist, 'missing') });
+    expect((await fetch('http://127.0.0.1:' + missing.port + '/')).status).toBe(404);
+  });
+
+  test('manages the lobby, authenticates host actions and locks seats after start', async () => {
+    const running = await server({ botDelayMs: 20_000 });
+    const host = await create(running);
+    expect(host.session.code).toHaveLength(6);
+    expect([...host.session.code].every((char) => ROOM_CODE_ALPHABET.includes(char))).toBe(true);
+    expect(host.session.sessionToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const guest = await joinRoom(running, host, 2);
+    let lobby = await host.next('LOBBY', ({ view }) => view.seats.length === 2);
+    expect(lobby.view.seats.map(({ id, seat, name }) => [id, seat, name])).toEqual([
+      [host.session.playerId, 0, 'Chủ phòng'], [guest.session.playerId, 1, 'Người chơi 2'],
+    ]);
+    guest.send({ type: 'ADD_BOT' });
+    expect((await guest.next('REJECTED')).error).toBe('FORBIDDEN');
+    host.send({ type: 'START_GAME' });
+    expect((await host.next('REJECTED')).error).toBe('INVALID_SETUP');
+
+    host.send({ type: 'UPDATE_SETTINGS', settings: { ...defaultSettings(), discussionSeconds: 0 } });
+    expect((await host.next('REJECTED', ({ message }) => message.includes('thảo luận'))).error).toBe('INVALID_SETUP');
+    const third = await joinRoom(running, host, 3);
+    await host.next('LOBBY', ({ view }) => view.seats.length === 3);
+    const kickedToken = third.session.sessionToken;
+    host.send({ type: 'KICK_PLAYER', playerId: third.session.playerId });
+    expect((await third.next('ROOM_LEFT')).reason).toBe('KICKED');
+    third.send({ type: 'RECONNECT', sessionToken: kickedToken });
+    expect((await third.next('REJECTED')).error).toBe('SESSION_INVALID');
+
+    await addBot(host, 3);
+    lobby = await addBot(host, 4);
+    const removedBot = lobby.view.seats[2]!.id;
+    const before = host.messages.length;
+    host.send({ type: 'REMOVE_BOT', playerId: removedBot });
+    await host.next('LOBBY', ({ view }) => view.seats.length === 3, before);
+    lobby = await addBot(host, 4);
+    const reordered = lobby.view.seats.map(({ id }) => id).reverse();
+    host.send({ type: 'REORDER_SEATS', playerIds: reordered });
+    await host.next('LOBBY', ({ view }) => view.seats[0]?.id === reordered[0]);
+    host.send({ type: 'SET_ROLES', roles: { WEREWOLF: 1, VILLAGER: 3 } });
+    await host.next('LOBBY', ({ view }) => view.settings.roles.VILLAGER === 3);
+    const beforePreset = host.messages.length;
+    host.send({ type: 'APPLY_PRESET', playerCount: 4 });
+    await host.next('LOBBY', ({ view }) => view.settings.roles.SEER === 1, beforePreset);
+    host.send({ type: 'START_GAME' });
+    const view = (await guest.ownView(night)).view;
+    expect(night(view) && view.seats.map(({ id }) => id)).toEqual(reordered);
+    expect((await host.next('VIEW', ({ audience }) => audience === 'HOST')).view.kind).toBe('HOST');
+
+    third.send({ type: 'JOIN_ROOM', code: host.session.code, name: 'Người đến muộn' });
+    expect((await third.next('REJECTED', ({ error }) => error === 'INVALID_PHASE')).error).toBe('INVALID_PHASE');
+    host.send({ type: 'REORDER_SEATS', playerIds: [...reordered].reverse() });
+    expect((await host.next('REJECTED', ({ error }) => error === 'INVALID_PHASE')).error).toBe('INVALID_PHASE');
+    expect(guest.messages.filter(({ type }) => type === 'REJECTED')).toHaveLength(1);
+  });
+
+  test('restores a lobby seat, gives a reconnect the socket exclusively, and transfers a disconnected host', async () => {
+    const running = await server({ hostGraceMs: 120 });
+    const host = await create(running);
+    await addBot(host, 2);
+    const next = await joinRoom(running, host, 3);
+    const last = await joinRoom(running, host, 4);
+    const replacement = connect(running, { type: 'RECONNECT', sessionToken: host.session.sessionToken });
+    const oldClose = once(host.socket, 'close');
+    const restored = await replacement;
+    await oldClose;
+    expect(restored.session).toEqual(host.session);
+    const lobby = await restored.next('LOBBY');
+    expect(lobby.view.hostId).toBe(host.session.playerId);
+    expect(lobby.view.seats[0]?.id).toBe(host.session.playerId);
+
+    restored.socket.close();
+    await next.next('LOBBY', ({ view }) => view.seats[0]?.connected === false && view.hostId === host.session.playerId);
+    await next.next('LOBBY', ({ view }) => view.hostId === next.session.playerId);
+    const again = await connect(running, { type: 'RECONNECT', sessionToken: host.session.sessionToken });
+    expect((await again.next('LOBBY')).view.hostId).toBe(next.session.playerId);
+    next.send({ type: 'LEAVE_ROOM' });
+    expect((await next.next('ROOM_LEFT')).reason).toBe('LEFT');
+    await last.next('LOBBY', ({ view }) => view.hostId === last.session.playerId && view.seats.length === 3);
+  });
+
+  test('hands an active game to the next living human and preserves vacated seats', async () => {
+    const running = await server({ botDelayMs: 20_000 });
+    const host = await create(running);
+    const removed = await joinRoom(running, host, 2);
+    await addBot(host, 3);
+    const successor = await joinRoom(running, host, 4);
+    host.send({ type: 'SET_ROLES', roles: { WEREWOLF: 1, VILLAGER: 3 } });
+    host.send({ type: 'START_GAME' });
+    await removed.ownView(night);
+    host.send({ type: 'COMMAND', command: { type: 'REMOVE_PLAYER', playerId: removed.session.playerId } });
+    await removed.ownView((view) => view.kind === 'DEAD_SCREEN');
+    host.send({ type: 'LEAVE_ROOM' });
+    await host.next('ROOM_LEFT');
+    const { view } = await successor.next('VIEW', ({ audience }) => audience === 'HOST');
+    expect(view).toMatchObject({
+      kind: 'HOST',
+      seats: [
+        { id: host.session.playerId, seat: 0, status: 'REMOVED' },
+        { id: removed.session.playerId, seat: 1, status: 'REMOVED' },
+        { seat: 2, status: 'ALIVE' },
+        { id: successor.session.playerId, seat: 3, status: 'ALIVE' },
+      ],
+    });
+    expect(removed.messages.some((message) => message.type === 'VIEW' && message.audience === 'HOST')).toBe(false);
+    host.send({ type: 'RECONNECT', sessionToken: host.session.sessionToken });
+    expect((await host.next('REJECTED')).error).toBe('SESSION_INVALID');
+  });
+
+  test('caps the combined human and bot lobby at 30 seats', async () => {
+    const running = await server();
+    const host = await create(running);
+    for (let size = 2; size <= 30; size++) await addBot(host, size);
+    host.send({ type: 'ADD_BOT' });
+    expect((await host.next('REJECTED')).error).toBe('ROOM_FULL');
+    const late = await connect(running);
+    late.send({ type: 'JOIN_ROOM', code: host.session.code, name: 'Người chơi mới' });
+    expect((await late.next('REJECTED')).error).toBe('ROOM_FULL');
+  });
+
+  test('ignores unknown types, validates nested commands, and limits messages and chat', async () => {
+    const running = await server();
+    const host = await create(running);
+    const guest = await joinRoom(running, host, 2);
+    host.socket.send(JSON.stringify({ type: 'UNRECOGNIZED', payload: 'bỏ qua' }));
+    host.socket.send(JSON.stringify({ type: 'COMMAND', command: { type: 'UNRECOGNIZED' } }));
+    host.socket.send(JSON.stringify({ type: 'COMMAND', command: { type: 'USE_ABILITY', stepId: 'POTIONS', input: { heal: null } } }));
+    expect((await host.next('REJECTED')).error).toBe('INVALID_COMMAND');
+    host.socket.send(JSON.stringify({ type: 'COMMAND', command: { type: 'SET_CONNECTED', playerId: guest.session.playerId, connected: false } }));
+    await host.next('REJECTED', ({ error }) => error === 'FORBIDDEN');
+    const impersonation = host.messages.length;
+    host.socket.send(JSON.stringify({ type: 'COMMAND', command: { type: 'START_VOTING', actorId: 'HOST' } }));
+    await host.next('REJECTED', ({ error }) => error === 'INVALID_COMMAND', impersonation);
+    const tooLong = host.messages.length;
+    host.send({ type: 'CHAT', text: 'ố'.repeat(301) });
+    await host.next('REJECTED', ({ message }) => message.includes('300'), tooLong);
+    for (let index = 0; index < 5; index++) host.send({ type: 'CHAT', text: '  Xin chào ' + index + '  ' });
+    await guest.next('CHAT', ({ text }) => text === 'Xin chào 3');
+    expect((await guest.next('CHAT')).channel).toBe('LOBBY');
+    await host.next('REJECTED', ({ error }) => error === 'RATE_LIMITED');
+    expect(host.messages.filter(({ type }) => type === 'REJECTED')).toHaveLength(5);
+    expect(guest.messages.filter(({ type }) => type === 'REJECTED')).toHaveLength(0);
+
+    const noisy = await connect(running);
+    const policyClose = once(noisy.socket, 'close');
+    for (let index = 0; index < 150; index++) noisy.socket.send('{"type":"UNRECOGNIZED"}');
+    expect((await policyClose)[0]).toBe(1008);
+    const oversized = await connect(running);
+    const payloadClose = once(oversized.socket, 'close');
+    oversized.socket.send('x'.repeat(16 * 1024 + 1));
+    expect((await payloadClose)[0]).toBe(1009);
+  });
+
+  test('isolates wolf chat, hides private role data and excludes dead and removed players from day chat', async () => {
+    const running = await server();
+    const host = await create(running);
+    const clients = [host];
+    for (let index = 2; index <= 6; index++) clients.push(await joinRoom(running, host, index));
+    host.send({ type: 'UPDATE_SETTINGS', settings: { ...defaultSettings(), deathReveal: 'NO_REVEAL' } });
+    host.send({ type: 'SET_ROLES', roles: { WEREWOLF: 2, VILLAGER: 4 } });
+    host.send({ type: 'START_GAME' });
+    const entries = await Promise.all(clients.map(async (client) => ({ client, view: (await client.ownView(night)).view })));
+    const wolves = entries.filter(({ view }) => wolfTarget(view));
+    const villagers = entries.filter(({ view }) => night(view) && view.self.role === 'VILLAGER');
+    const [wolf1, wolf2] = wolves.map(({ client }) => client);
+    const [victim, removed, living] = villagers.filter(({ client }) => client !== host).map(({ client }) => client);
+    expect(wolves).toHaveLength(2);
+    expect(villagers).toHaveLength(4);
+    const privateView = (await victim!.ownView()).view;
+    expect(night(privateView) && privateView.wolfTeammates).toBeUndefined();
+    expect(night(privateView) && privateView.seats.every((seat) => Object.keys(seat).sort().join() === 'id,name,seat,status')).toBe(true);
+    expect(JSON.stringify(privateView)).not.toMatch(/WEREWOLF|baseRole|effectiveRole|rng|roleState|sessionToken/);
+    const dashboard = (await host.next('VIEW', ({ audience }) => audience === 'HOST')).view;
+    expect(JSON.stringify(dashboard)).not.toMatch(/baseRole|effectiveRole|currentFaction|sessionToken/);
+
+    wolf2!.send({ type: 'CHAT', text: 'Tin riêng của bầy Sói' });
+    await wolf1!.next('CHAT', ({ channel }) => channel === 'WOLF_PACK');
+    await wolf2!.next('CHAT', ({ channel }) => channel === 'WOLF_PACK');
+    living!.send({ type: 'CHAT', text: 'Dân làng thử trò chuyện' });
+    await living!.next('REJECTED', ({ error }) => error === 'FORBIDDEN');
+
+    const targetId = victim!.session.playerId;
+    wolf2!.command({ type: 'WOLF_PICK', targetId });
+    await wolf1!.ownView((view) => wolfTarget(view)?.firstPick?.targetId === targetId);
+    wolf1!.command({ type: 'WOLF_PICK', targetId });
+    wolf1!.command({ type: 'WOLF_CONFIRM' });
+    wolf2!.command({ type: 'WOLF_CONFIRM' });
+    for (const { client, view } of entries) answerNoise(client, view);
+
+    expect((await victim!.ownView((view) => view.kind === 'DEAD_SCREEN')).view).toEqual({ kind: 'DEAD_SCREEN' });
+    await living!.ownView((view) => view.kind === 'PLAYER' && view.phase === 'DAY_DISCUSSION');
+    host.send({ type: 'COMMAND', command: { type: 'REMOVE_PLAYER', playerId: removed!.session.playerId } });
+    expect((await removed!.ownView((view) => view.kind === 'DEAD_SCREEN')).view).toEqual({ kind: 'DEAD_SCREEN' });
+    living!.send({ type: 'CHAT', text: 'Đã sang ban ngày' });
+    await wolf1!.next('CHAT', ({ channel }) => channel === 'DAY');
+    victim!.send({ type: 'CHAT', text: 'Tin nhắn khi đã chết' });
+    await victim!.next('REJECTED', ({ error }) => error === 'NOT_ALIVE');
+    expect(victim!.messages.filter(({ type }) => type === 'CHAT')).toEqual([]);
+    expect(removed!.messages.filter(({ type }) => type === 'CHAT')).toEqual([]);
+    expect(living!.messages.filter(({ type }) => type === 'CHAT')).toEqual([
+      expect.objectContaining({ channel: 'DAY', text: 'Đã sang ban ngày' }),
+    ]);
+    host.send({ type: 'COMMAND', command: { type: 'START_VOTING' } });
+    await living!.ownView((view) => view.kind === 'PLAYER' && view.phase === 'VOTING');
+  });
+
+  test('allows lobby chat with in-game chat disabled, and restores a live game seat and its current view', async () => {
+    const running = await server({ botDelayMs: 20_000 });
+    const host = await create(running);
+    const guest = await joinRoom(running, host, 2);
+    await addBot(host, 3);
+    await addBot(host, 4);
+    host.send({ type: 'UPDATE_SETTINGS', settings: { ...defaultSettings(), chatEnabled: false } });
+    host.send({ type: 'CHAT', text: 'Hẹn gặp trong trận' });
+    await guest.next('CHAT', ({ channel }) => channel === 'LOBBY');
+    host.send({ type: 'START_GAME' });
+    const nightView = (await guest.ownView(night)).view;
+    answerNoise(guest, nightView);
+    const completed = (await guest.ownView((view) => night(view) && view.currentTask.noise.completed)).view;
+    guest.send({ type: 'CHAT', text: 'Kênh đã tắt' });
+    expect((await guest.next('REJECTED')).error).toBe('FORBIDDEN');
+
+    const guestId = guest.session.playerId;
+    guest.socket.close();
+    await host.next('VIEW', ({ view }) => view.kind === 'HOST' && view.disconnectedPlayerIds.includes(guestId));
+    const after = host.messages.length;
+    const guestAgain = await connect(running, { type: 'RECONNECT', sessionToken: guest.session.sessionToken });
+    expect(guestAgain.session.playerId).toBe(guestId);
+    expect((await guestAgain.ownView()).view).toEqual(completed);
+    await host.next('VIEW', ({ view }) => view.kind === 'HOST' && !view.disconnectedPlayerIds.includes(guestId), after);
+  });
+
+  test('persists hashed sessions and events in WAL, then restores the exact seat and overdue timers after restart', async () => {
+    const databasePath = join(fixtureDir(), 'masoi.db');
+    const running = await server({ databasePath });
+    const host = await create(running);
+    const guest = await joinRoom(running, host, 2);
+    await joinRoom(running, host, 3);
+    await joinRoom(running, host, 4);
+    host.send({ type: 'UPDATE_SETTINGS', settings: { ...defaultSettings(), nightTimeoutSeconds: 0.4, discussionSeconds: 0.4 } });
+    host.send({ type: 'START_GAME' });
+    const initial = (await guest.ownView(night)).view;
+    expect(night(initial)).toBe(true);
+    if (!night(initial)) throw new Error('Expected a night view.');
+    await running.close();
+
+    const inspection = new Database(databasePath);
+    expect(inspection.pragma('journal_mode', { simple: true })).toBe('wal');
+    const row = inspection.prepare('SELECT meta_json FROM rooms WHERE code = ?').get(host.session.code) as { meta_json: string };
+    expect(row.meta_json).toContain('sessionHash');
+    expect(row.meta_json).not.toContain(host.session.sessionToken);
+    expect(row.meta_json).not.toContain(guest.session.sessionToken);
+    const eventCount = () => (inspection.prepare('SELECT count(*) AS n FROM events').get() as { n: number }).n;
+    const countBefore = eventCount();
+    await delay(Math.max(0, initial.deadline! - Date.now()) + 15);
+    const reboot = await server({ databasePath });
+    const restored = await connect(reboot, { type: 'RECONNECT', sessionToken: guest.session.sessionToken });
+    const view = (await restored.ownView()).view;
+    expect(restored.session).toEqual(guest.session);
+    expect(view).toMatchObject({ kind: 'PLAYER', gameId: initial.gameId, phase: 'DAY_DISCUSSION', self: initial.self });
+    expect(eventCount()).toBeGreaterThan(countBefore);
+    await connect(reboot, { type: 'RECONNECT', sessionToken: host.session.sessionToken });
+    await restored.ownView((view) => view.kind === 'PLAYER' && view.phase === 'VOTING');
+    inspection.close();
+  });
+
+  test('expires an idle room on boot while keeping the append-only event log', async () => {
+    const databasePath = join(fixtureDir(), 'masoi.db');
+    const running = await server({ databasePath });
+    const host = await create(running);
+    await running.close();
+    const db = new Database(databasePath);
+    db.prepare('UPDATE rooms SET updated_at = ?').run(Date.now() - 25 * 60 * 60 * 1000);
+    const reboot = await server({ databasePath });
+    const guest = await connect(reboot);
+    guest.send({ type: 'RECONNECT', sessionToken: host.session.sessionToken });
+    expect((await guest.next('REJECTED')).error).toBe('SESSION_INVALID');
+    expect(db.prepare('SELECT code FROM rooms').all()).toEqual([]);
+    expect(db.prepare('SELECT id FROM events').all().length).toBeGreaterThan(0);
+    db.close();
+  });
+
+  test('finishes a five-player game through normal actions with four bots and one scripted client, then restarts it', async () => {
+    const running = await server({ botDelayMs: 0 });
+    const host = await create(running);
+    for (let size = 2; size <= 5; size++) await addBot(host, size);
+    host.send({ type: 'SET_ROLES', roles: { WEREWOLF: 1, VILLAGER: 4 } });
+    const played = new Set<string>();
+    host.watchViews((view) => {
+      if (view.kind !== 'PLAYER') return;
+      const { currentTask: task } = view;
+      let command: PlayerCommand | undefined;
+      if (task.kind === 'NIGHT') {
+        const { noise } = task;
+        const step = task.steps.find((item) => item.kind === 'WOLF_TARGET');
+        if (!noise.completed) {
+          const answer = noise.operator === '+' ? noise.left + noise.right : noise.left - noise.right;
+          command = { type: 'ANSWER_NOISE', answer };
+        } else if (step?.kind === 'WOLF_TARGET' && !step.confirmed) {
+          command = step.selected === null ? { type: 'WOLF_PICK', targetId: step.targets[0]! } : { type: 'WOLF_CONFIRM' };
+        }
+      } else if (task.kind === 'VOTE' && !task.ballot.locked) {
+        command = task.ballot.selection === undefined
+          ? { type: 'SELECT_VOTE', targetId: task.candidates.find((id) => id !== view.self.id) ?? task.candidates[0]! }
+          : { type: 'LOCK_VOTE' };
+      }
+      if (!command) return;
+      const key = [view.gameId, view.round, view.phase, command.type].join(':');
+      if (played.has(key)) return;
+      played.add(key);
+      host.command(command);
+    });
+    host.send({ type: 'START_GAME' });
+    const finished = (await host.ownView((view) => view.kind === 'GAME_END')).view;
+    if (finished.kind !== 'GAME_END') throw new Error('Expected game end.');
+    expect(finished.roles).toHaveLength(5);
+    expect([...played].some((key) => key.endsWith(':ANSWER_NOISE'))).toBe(true);
+    expect(host.messages.some((message) => message.type === 'VIEW' && message.audience === 'HOST'
+      && message.view.kind === 'GAME_END')).toBe(false);
+    expect(host.messages.filter(({ type }) => type === 'REJECTED')).toEqual([]);
+    host.send({ type: 'RESTART_GAME' });
+    const restarted = (await host.ownView((view) => night(view) && view.gameId !== finished.gameId)).view;
+    expect(restarted).toMatchObject({ round: 1, seats: expect.arrayContaining([{ id: host.session.playerId, seat: 0, name: 'Chủ phòng', status: 'ALIVE' }]) });
+  });
+
+  test('a BASIC wolf uses the human pack member’s first target and confirms it before timeout', async () => {
+    const running = await server({ botDelayMs: 90 });
+    const host = await create(running);
+    for (let size = 2; size <= 5; size++) await addBot(host, size);
+    host.send({ type: 'SET_ROLES', roles: { WEREWOLF: 2, VILLAGER: 3 } });
+    host.send({ type: 'START_GAME' });
+    const initial = (await host.ownView(night)).view;
+    const step = wolfTarget(initial);
+    expect(step).toBeDefined();
+    const targetId = step!.targets.at(-1)!;
+    host.command({ type: 'WOLF_PICK', targetId });
+    host.command({ type: 'WOLF_CONFIRM' });
+    answerNoise(host, initial);
+    const result = (await host.ownView((view) => view.kind === 'GAME_END')).view;
+    expect(result).toMatchObject({
+      kind: 'GAME_END', checkpoint: 'A',
+      roles: expect.arrayContaining([expect.objectContaining({ id: targetId, status: 'DEAD' })]),
+    });
+  });
+});

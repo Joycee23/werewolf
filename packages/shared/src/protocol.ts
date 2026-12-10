@@ -1,4 +1,4 @@
-import type { Faction, RoleId } from './roles.js';
+import type { Faction, RoleCounts, RoleId } from './roles.js';
 import type { GameSettings } from './settings.js';
 
 export type PlayerId = string;
@@ -45,14 +45,50 @@ export type HostCommand =
 
 // The server attaches the authenticated actor; clients submit the command payload alone.
 export type Command = (PlayerCommand | HostCommand) & { actorId: ViewerId };
-export type ClientMessage = { type: 'COMMAND'; command: PlayerCommand | HostCommand };
-export type ServerMessage = { type: 'VIEW'; view: PlayerView } | { type: 'REJECTED'; error: RejectCode; message: string };
+export type ClientCommand = PlayerCommand | Exclude<HostCommand, { type: 'SET_CONNECTED' }>;
+export type ClientMessage =
+  | { type: 'CREATE_ROOM'; name: string }
+  | { type: 'JOIN_ROOM'; code: string; name: string }
+  | { type: 'RECONNECT'; sessionToken: string }
+  | { type: 'LEAVE_ROOM' }
+  | { type: 'REORDER_SEATS'; playerIds: PlayerId[] }
+  | { type: 'UPDATE_SETTINGS'; settings: GameSettings }
+  | { type: 'SET_ROLES'; roles: Partial<RoleCounts> }
+  | { type: 'APPLY_PRESET'; playerCount?: number }
+  | { type: 'ADD_BOT'; name?: string }
+  | { type: 'REMOVE_BOT'; playerId: PlayerId }
+  | { type: 'KICK_PLAYER'; playerId: PlayerId }
+  | { type: 'START_GAME' }
+  | { type: 'RESTART_GAME'; toLobby?: boolean }
+  | { type: 'CHAT'; text: string }
+  | { type: 'COMMAND'; command: ClientCommand };
+
+export const MAX_ROOM_PLAYERS = 30;
+export const ROOM_CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+export const MAX_CHAT_LENGTH = 300;
+
+export interface LobbyView {
+  code: string;
+  hostId: PlayerId | null;
+  seats: { id: PlayerId; seat: number; name: string; isBot: boolean; connected: boolean }[];
+  settings: GameSettings;
+}
+
+export type ChatChannel = 'LOBBY' | 'DAY' | 'WOLF_PACK';
+export type ServerMessage =
+  | { type: 'SESSION'; code: string; playerId: PlayerId; sessionToken: string }
+  | { type: 'LOBBY'; view: LobbyView }
+  | { type: 'ROOM_LEFT'; reason: 'LEFT' | 'KICKED' | 'EXPIRED' }
+  | { type: 'VIEW'; view: PlayerView; audience?: 'HOST' }
+  | { type: 'CHAT'; channel: ChatChannel; playerId: PlayerId; name: string; text: string; at: number }
+  | { type: 'REJECTED'; error: RejectCode; message: string };
 
 export type RejectCode =
   | 'INVALID_SETUP' | 'UNIMPLEMENTED_ROLE' | 'INVALID_TIME' | 'DEADLINE_PASSED'
   | 'INVALID_COMMAND' | 'INVALID_PHASE' | 'FORBIDDEN' | 'UNKNOWN_PLAYER'
   | 'NOT_ALIVE' | 'INVALID_TARGET' | 'ALREADY_COMPLETED' | 'DEPENDENCY_PENDING'
-  | 'REQUIRED_ACTION' | 'NO_USES' | 'VOTE_LOCKED' | 'VOTE_NOT_SELECTED';
+  | 'REQUIRED_ACTION' | 'NO_USES' | 'VOTE_LOCKED' | 'VOTE_NOT_SELECTED'
+  | 'ROOM_NOT_FOUND' | 'ROOM_FULL' | 'SESSION_INVALID' | 'RATE_LIMITED' | 'SERVER_ERROR';
 
 export interface PublicSeat {
   id: PlayerId;
@@ -123,7 +159,15 @@ export interface NoiseView {
 export type NightStepView =
   | { id: string; kind: 'WAITING'; waitingFor: string; message: string }
   | { id: string; kind: 'DONE' }
-  | { id: string; kind: 'WOLF_TARGET'; targets: PlayerId[]; selected: PlayerId | null; confirmed: boolean; options?: PackOptions }
+  | {
+    id: string;
+    kind: 'WOLF_TARGET';
+    targets: PlayerId[];
+    selected: PlayerId | null;
+    confirmed: boolean;
+    options?: PackOptions;
+    firstPick?: { targetId: PlayerId; extraTargetIds?: PlayerId[]; sacrificeCub?: boolean };
+  }
   | { id: string; kind: 'SEER' | 'BODYGUARD' | 'WOLF_SEER' | 'DOPPELGANGER' | 'VAMPIRE' | 'CULT_LEADER'; targets: PlayerId[]; optional: boolean }
   | { id: string; kind: 'CUPID'; targets: PlayerId[]; targetCount: 2; optional: boolean }
   | { id: string; kind: 'BIG_BAD_WOLF'; directions: Partial<Record<'LEFT' | 'RIGHT', PlayerId>>; optional: boolean }
