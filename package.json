@@ -9,17 +9,18 @@
     "packages/*"
   ],
   "scripts": {
-    "dev": "tsx watch packages/server/src/main.ts",
+    "dev": "concurrently -k -n server,client \"tsx watch packages/server/src/main.ts\" \"npm run dev -w @masoi/client\"",
     "start": "node packages/server/dist/main.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "npm run build --workspaces"
+    "build": "npm run build -w @masoi/server && npm run build -w @masoi/client && npm run build -w @masoi/desktop"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "tsx": "^4.0.0",
     "typescript": "~5.9.3",
     "vite": "^7.3.0",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "concurrently": "^9.2.1"
   }
 }

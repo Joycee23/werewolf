@@ -72,6 +72,7 @@ export interface LobbyView {
   hostId: PlayerId | null;
   seats: { id: PlayerId; seat: number; name: string; isBot: boolean; connected: boolean }[];
   settings: GameSettings;
+  setupIssues?: string[];
 }
 
 export type ChatChannel = 'LOBBY' | 'DAY' | 'WOLF_PACK';
@@ -79,7 +80,7 @@ export type ServerMessage =
   | { type: 'SESSION'; code: string; playerId: PlayerId; sessionToken: string }
   | { type: 'LOBBY'; view: LobbyView }
   | { type: 'ROOM_LEFT'; reason: 'LEFT' | 'KICKED' | 'EXPIRED' }
-  | { type: 'VIEW'; view: PlayerView; audience?: 'HOST' }
+  | { type: 'VIEW'; view: PlayerView; audience?: 'HOST'; roomHost?: boolean }
   | { type: 'CHAT'; channel: ChatChannel; playerId: PlayerId; name: string; text: string; at: number }
   | { type: 'REJECTED'; error: RejectCode; message: string };
 
@@ -96,6 +97,7 @@ export interface PublicSeat {
   name: string;
   status: PlayerStatus;
   revealedRole?: RoleId;
+  connected?: boolean;
 }
 
 export interface PublicDeath {
@@ -154,10 +156,11 @@ export interface NoiseView {
   right: number;
   choices: number[];
   completed: boolean;
+  retries?: number;
 }
 
 export type NightStepView =
-  | { id: string; kind: 'WAITING'; waitingFor: string; message: string }
+  | { id: string; kind: 'WAITING'; waitingFor: string; message: string; required?: boolean }
   | { id: string; kind: 'DONE' }
   | {
     id: string;
@@ -167,6 +170,8 @@ export type NightStepView =
     confirmed: boolean;
     options?: PackOptions;
     firstPick?: { targetId: PlayerId; extraTargetIds?: PlayerId[]; sacrificeCub?: boolean };
+    teammatePicks?: { playerId: PlayerId; targetId: PlayerId | null; confirmed: boolean;
+      extraTargetIds?: PlayerId[]; sacrificeCub?: boolean }[];
   }
   | { id: string; kind: 'SEER' | 'BODYGUARD' | 'WOLF_SEER' | 'DOPPELGANGER' | 'VAMPIRE' | 'CULT_LEADER'; targets: PlayerId[]; optional: boolean }
   | { id: string; kind: 'CUPID'; targets: PlayerId[]; targetCount: 2; optional: boolean }
@@ -221,9 +226,11 @@ export interface LivingView {
   twinId?: PlayerId;
   roleWarning?: { tone: 'RED'; message: string };
   canRevealRole?: boolean;
+  chatEnabled?: boolean;
+  voteStyle?: 'LOCK_UNLOCK' | 'PERMANENT';
   currentTask:
     | { kind: 'NIGHT'; noise: NoiseView; steps: NightStepView[] }
-    | { kind: 'DISCUSSION'; canReady: boolean; ready: boolean }
+    | { kind: 'DISCUSSION'; canReady: boolean; ready: boolean; readyCount?: number }
     | { kind: 'WAITING'; message: string }
     | VotingView
     | JudgmentView;
@@ -231,7 +238,9 @@ export interface LivingView {
 
 export type PlayerView =
   | LivingView
-  | { kind: 'DEAD_SCREEN'; shot?: { targets: PlayerId[]; deadline: number | null } }
+  | { kind: 'DEAD_SCREEN'; shot?: {
+    targets: PlayerId[]; deadline: number | null; targetNames?: Record<PlayerId, string>;
+  } }
   | {
     kind: 'HOST';
     gameId: string;

@@ -1,0 +1,25 @@
+appId: vn.masoi.desktop
+productName: Ma Sói
+artifactName: 'MaSoi-Setup-${version}.${ext}'
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*.js
+extraResources:
+  - from: ../client/dist
+    to: client
+  - from: build/icon.png
+    to: icon.png
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+mac:
+  icon: build/icon.icns
+  identity: null
+  target:
+    - target: dmg
+      arch: [universal]
+publish: null

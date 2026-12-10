@@ -2,6 +2,7 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "noEmit": true,
+    "types": ["node", "vite/client"],
     "paths": {
       "@masoi/shared": ["./packages/shared/src/index.ts"],
       "@masoi/engine": ["./packages/engine/src/index.ts"]

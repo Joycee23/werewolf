@@ -22,4 +22,11 @@ export default [
       include: ['packages/server/test/**/*.test.ts'],
     },
   },
+  {
+    extends: true,
+    test: {
+      name: 'client',
+      include: ['packages/client/test/**/*.test.ts'],
+    },
+  },
 ] satisfies TestProjectConfiguration[];

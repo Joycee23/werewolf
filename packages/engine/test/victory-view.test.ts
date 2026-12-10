@@ -206,10 +206,15 @@ describe('filtered player, admin and post-game views', () => {
     const game = new Game({ WEREWOLF: 2, SEER: 1, WITCH: 1, VILLAGER: 3 }, { deathReveal: 'NO_REVEAL' });
     const villager = game.id('VILLAGER');
     const [first, second] = game.ids('WEREWOLF') as [string, string];
+    game.act({ actorId: second, type: 'WOLF_PICK', targetId: villager });
     expect(game.view(first).wolfTeammates).toEqual([second]);
+    expect(game.view(first).currentTask).toMatchObject({ steps: expect.arrayContaining([
+      expect.objectContaining({ kind: 'WOLF_TARGET',
+        teammatePicks: [{ playerId: second, targetId: villager, confirmed: false }] }),
+    ]) });
     expect(game.view(villager)).not.toHaveProperty('wolfTeammates');
     const serialized = JSON.stringify(game.view(villager));
-    for (const hidden of ['WEREWOLF', 'SEER', 'WITCH', 'effectiveRole', 'baseRole', 'rng', 'answer', 'log']) {
+    for (const hidden of ['WEREWOLF', 'SEER', 'WITCH', 'effectiveRole', 'baseRole', 'rng', 'answer', 'log', 'teammatePicks']) {
       expect(serialized).not.toContain(hidden);
     }
     expect(game.view(villager).seats).toEqual(game.state.players.map(({ id, seat, name, status }) => ({ id, seat, name, status })));

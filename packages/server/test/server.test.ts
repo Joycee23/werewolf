@@ -382,6 +382,9 @@ describe('Ma Sói server', () => {
 
     const guestId = guest.session.playerId;
     guest.socket.close();
+    const disconnected = (await host.ownView((view) => view.kind === 'PLAYER'
+      && view.seats.some((seat) => seat.id === guestId && seat.connected === false))).view;
+    expect(disconnected).toMatchObject({ kind: 'PLAYER', chatEnabled: false });
     await host.next('VIEW', ({ view }) => view.kind === 'HOST' && view.disconnectedPlayerIds.includes(guestId));
     const after = host.messages.length;
     const guestAgain = await connect(running, { type: 'RECONNECT', sessionToken: guest.session.sessionToken });
@@ -471,8 +474,9 @@ describe('Ma Sói server', () => {
       host.command(command);
     });
     host.send({ type: 'START_GAME' });
-    const finished = (await host.ownView((view) => view.kind === 'GAME_END')).view;
+    const { view: finished, roomHost } = await host.ownView((view) => view.kind === 'GAME_END');
     if (finished.kind !== 'GAME_END') throw new Error('Expected game end.');
+    expect(roomHost).toBe(true);
     expect(finished.roles).toHaveLength(5);
     expect([...played].some((key) => key.endsWith(':ANSWER_NOISE'))).toBe(true);
     expect(host.messages.some((message) => message.type === 'VIEW' && message.audience === 'HOST'

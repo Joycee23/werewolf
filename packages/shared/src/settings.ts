@@ -57,6 +57,18 @@ export interface SettingsIssue {
   message: string;
 }
 
+export function roleSetupIssues(roles: RoleCounts, playerCount: number): string[] {
+  const issues: string[] = [];
+  if (playerCount < 4) issues.push('Cần ít nhất bốn người chơi.');
+  if (!ROLE_IDS.some((role) => roles[role] > 0 && ROLE_CATALOGUE[role].baseFaction === 'WEREWOLF')) {
+    issues.push('Cần ít nhất một vai thuộc phe Sói.');
+  }
+  if (ROLE_IDS.reduce((total, role) => total + roles[role], 0) !== playerCount) {
+    issues.push('Tổng số vai phải bằng số người chơi.');
+  }
+  return issues;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const prototype = Object.getPrototypeOf(value);

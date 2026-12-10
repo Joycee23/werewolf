@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { applyCommand, createGame, pendingDeadline, tick, viewFor } from '@masoi/engine';
 import type { EngineResult, GameEvent, GameState } from '@masoi/engine';
-import { defaultSettings, MAX_ROOM_PLAYERS, presetFor, roleCounts, ROOM_CODE_ALPHABET, validateSettings } from '@masoi/shared';
+import { defaultSettings, MAX_ROOM_PLAYERS, presetFor, roleCounts, roleSetupIssues, ROOM_CODE_ALPHABET, validateSettings } from '@masoi/shared';
 import type {
   ChatChannel, ClientCommand, ClientMessage, Command, GameSettings, PlayerId, PlayerView, RejectCode, ServerMessage,
 } from '@masoi/shared';
@@ -483,6 +483,7 @@ export class RoomManager {
     if (!state) {
       const view = {
         code, hostId: meta.hostId, settings: meta.settings,
+        setupIssues: roleSetupIssues(meta.settings.roles, meta.seats.length),
         seats: meta.seats.map(({ id, name, isBot, disconnectedAt }, seat) => ({
           id, name, isBot, seat, connected: disconnectedAt === null,
         })),
@@ -491,8 +492,9 @@ export class RoomManager {
       return;
     }
     for (const [id, peer] of room.peers) {
-      peer.send({ type: 'VIEW', view: viewFor(state, id) });
-      if (id === meta.hostId && state.phase !== 'GAME_END') {
+      const roomHost = id === meta.hostId;
+      peer.send({ type: 'VIEW', view: viewFor(state, id), roomHost });
+      if (roomHost && state.phase !== 'GAME_END') {
         peer.send({ type: 'VIEW', view: viewFor(state, 'HOST'), audience: 'HOST' });
       }
     }
