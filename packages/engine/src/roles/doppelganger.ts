@@ -30,8 +30,7 @@ export const doppelganger: RoleDefinition = {
     player.roleState = { usesRemaining: { ...RoleRegistry[target.effectiveRole]?.initialUses }, flags: {} };
     record(state, { kind: 'INTERNAL' }, 'ROLE_COPIED', { playerId: player.id, targetId: target.id, role: player.effectiveRole });
 
-    // TODO(rules): D-15 defers copied active abilities until next night. Revisit v3.1 §10.3
-    // if night resolution is split so a later action can remain open after a confirmed death.
+    // D-15 (owner confirmed): copied active abilities start the following night.
     const message = `Bạn đã sao chép vai ${ROLE_CATALOGUE[player.effectiveRole].nameVi}.`;
     if (state.resolution?.period === 'NIGHT') {
       roleNotice(state, player, message);

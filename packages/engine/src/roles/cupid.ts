@@ -23,5 +23,5 @@ export const cupid: RoleDefinition = {
     linkLovers(state, first, second);
     return { targetIds: [first.id, second.id] };
   },
-  // TODO(rules): D-13 uses Village victory for Cupid unless Cupid joins an opposing Lovers team.
+  // D-13 (owner confirmed): Cupid wins with the Village unless Cupid is personally on an opposing Lovers team.
 };

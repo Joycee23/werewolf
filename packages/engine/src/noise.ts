@@ -23,6 +23,7 @@ export function answerNoise(state: GameState, playerId: PlayerId, answer: number
   if (!task || task.completed) reject('ALREADY_COMPLETED', 'Bài tính của bạn đã hoàn tất.');
   if (!task.choices.includes(answer)) reject('INVALID_COMMAND', 'Hãy chọn một đáp án có sẵn.');
   task.completed = answer === task.answer;
+  if (!task.completed) task.retries = (task.retries ?? 0) + 1;
   record(state, { kind: 'PLAYER_PRIVATE', playerIds: [playerId] },
     task.completed ? 'NOISE_COMPLETED' : 'NOISE_RETRY');
 }

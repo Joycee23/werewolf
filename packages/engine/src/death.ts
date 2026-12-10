@@ -10,7 +10,9 @@ export function beginDeathResolution(
 ): void {
   state.deadline = null;
   state.resolution = { period, deaths: [], prompt: null };
-  state.deathQueue.push(...deaths);
+  // D-28: a Lover removed by the host takes the partner down at the next resolution point.
+  state.deathQueue.push(...(state.pendingLinkedDeaths ?? []), ...deaths);
+  state.pendingLinkedDeaths = [];
   drainDeathQueue(state);
 }
 

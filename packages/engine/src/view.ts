@@ -31,12 +31,14 @@ function presentDeadline(state: GameState): number | null {
 function currentTask(state: GameState, player: PlayerState): LivingView['currentTask'] {
   switch (state.phase) {
     case 'NIGHT': {
-      const { left, operator, right, choices, completed } = state.night!.noise
+      const { left, operator, right, choices, completed, retries } = state.night!.noise
         .find(({ playerId }) => playerId === player.id)!;
-      return { kind: 'NIGHT', noise: { left, operator, right, choices, completed }, steps: nightStepsFor(state, player) };
+      return { kind: 'NIGHT', noise: { left, operator, right, choices, completed, retries: retries ?? 0 },
+        steps: nightStepsFor(state, player) };
     }
     case 'DAY_DISCUSSION':
-      return { kind: 'DISCUSSION', canReady: state.settings.readyToVote, ready: state.readyIds.includes(player.id) };
+      return { kind: 'DISCUSSION', canReady: state.settings.readyToVote, ready: state.readyIds.includes(player.id),
+        readyCount: livingPlayers(state).filter(({ id }) => state.readyIds.includes(id)).length };
     case 'VOTING':
     case 'REVOTE':
     case 'JUDGMENT': return votingView(state, player);
@@ -105,7 +107,10 @@ function projectView(state: GameState, viewer: ViewerId): PlayerView {
 
   if (!player || player.status !== 'ALIVE') {
     if (state.resolution?.prompt?.playerId === viewer) {
-      return { kind: 'DEAD_SCREEN', shot: { targets: deathPromptTargets(state), deadline: state.deadline } };
+      const targets = deathPromptTargets(state);
+      const targetNames = Object.fromEntries(state.players.filter(({ id }) => targets.includes(id))
+        .map(({ id, name }) => [id, name]));
+      return { kind: 'DEAD_SCREEN', shot: { targets, deadline: state.deadline, targetNames } };
     }
     return { kind: 'DEAD_SCREEN' };
   }
@@ -116,8 +121,12 @@ function projectView(state: GameState, viewer: ViewerId): PlayerView {
     kind: 'PLAYER', gameId, round, phase, deadline,
     self: { id: player.id, role, faction: player.pendingRoleNotice?.faction ?? player.currentFaction },
     seats: state.players.map((seat) => ({
-      ...publicSeat(seat), ...(seat.revealedRole !== undefined ? { revealedRole: seat.revealedRole } : {}),
+      ...publicSeat(seat), ...(!seat.connected ? { connected: false } : {}),
+      ...(seat.revealedRole !== undefined ? { revealedRole: seat.revealedRole } : {}),
     })),
+    chatEnabled: state.settings.chatEnabled,
+    voteStyle: state.settings.ruleMode === 'V30' && state.settings.votingSeconds !== null
+      ? 'LOCK_UNLOCK' : 'PERMANENT',
     reports: state.reports,
     votes: state.publishedVotes,
     privateResults: player.privateResults,

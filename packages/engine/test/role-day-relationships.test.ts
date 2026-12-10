@@ -54,6 +54,21 @@ describe('Cupid, Lovers and Twins', () => {
     expect(game.player(spareOne).status).toBe('ALIVE');
   });
 
+  it('D-28: removing a Lover kills the partner at the next resolution through the Death Queue', () => {
+    const game = new Game({ WEREWOLF: 1, CUPID: 1, SEER: 1, VILLAGER: 3 });
+    const cupid = game.id('CUPID');
+    const [loverA, loverB, bystander] = game.ids('VILLAGER') as [string, string, string];
+    use(game, cupid, 'PAIR_LOVERS', { targetIds: [loverA, loverB] });
+    game.remove(loverA);
+    expect(game.player(loverB).status).toBe('ALIVE');
+    game.chooseBite(bystander).skipAbilities().solveNoise();
+    expect(game.player(loverA).status).toBe('REMOVED');
+    expect(game.player(loverB).status).toBe('DEAD');
+    expect(game.state.resolution!.deaths.map(({ victim, cause }) => [victim, cause]))
+      .toEqual(expect.arrayContaining([[loverB, 'LOVER'], [bystander, 'WOLF']]));
+    expect(game.state.reports.at(-1)!.deaths.map(({ playerId }) => playerId)).not.toContain(loverA);
+  });
+
   it('awards opposing Lovers when they are the last two after simultaneous deaths', () => {
     const game = new Game({ WEREWOLF: 1, CUPID: 1, VAMPIRE: 1, WITCH: 1, VILLAGER: 1 });
     const cupid = game.id('CUPID');

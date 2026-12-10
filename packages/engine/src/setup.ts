@@ -1,4 +1,4 @@
-import { ROLE_CATALOGUE, ROLE_IDS, validateSettings } from '@masoi/shared';
+import { ROLE_CATALOGUE, ROLE_IDS, roleSetupIssues, validateSettings } from '@masoi/shared';
 import type { GameSettings, RoleId, SeatInput } from '@masoi/shared';
 import { reject } from './reject.js';
 import { RoleRegistry } from './roles/registry.js';
@@ -35,12 +35,8 @@ export function setupGame(input: CreateGameInput): GameState {
   }
 
   const selected = ROLE_IDS.filter((role) => settings.roles[role] > 0);
-  if (!selected.some((role) => ROLE_CATALOGUE[role].baseFaction === 'WEREWOLF')) {
-    reject('INVALID_SETUP', 'Cần ít nhất một vai thuộc phe Sói.');
-  }
-  if (selected.reduce((total, role) => total + settings.roles[role], 0) !== seats.length) {
-    reject('INVALID_SETUP', 'Tổng số vai phải bằng số người chơi.');
-  }
+  const [roleIssue] = roleSetupIssues(settings.roles, seats.length);
+  if (roleIssue) reject('INVALID_SETUP', roleIssue);
   for (const role of selected) ensureImplemented(role);
   if (settings.roles.DRUNK > 0) {
     for (const role of settings.drunkPool) ensureImplemented(role);

@@ -127,8 +127,9 @@ describe('noise and phase timers', () => {
     const game = new Game(village);
     const { playerId, choices, answer } = game.state.night!.noise[0]!;
     const before = game.view(playerId).currentTask;
+    if (before.kind !== 'NIGHT') throw new Error('Expected a night task');
     game.act({ actorId: playerId, type: 'ANSWER_NOISE', answer: choices.find((choice) => choice !== answer)! });
-    expect(game.view(playerId).currentTask).toEqual(before);
+    expect(game.view(playerId).currentTask).toEqual({ ...before, noise: { ...before.noise, retries: 1 } });
     game.act({ actorId: playerId, type: 'ANSWER_NOISE', answer });
     expect(game.view(playerId).currentTask).toMatchObject({ noise: { completed: true, choices } });
     game.rejects({ actorId: playerId, type: 'ANSWER_NOISE', answer }, 'ALREADY_COMPLETED');

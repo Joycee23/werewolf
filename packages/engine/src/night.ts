@@ -86,6 +86,12 @@ export function nightStepsFor(state: GameState, player: PlayerState): NightStepV
       selected: selection.target, confirmed: selection.confirmed,
       ...(options ? { options } : {}),
       ...(firstPick ? { firstPick } : {}),
+      teammatePicks: pack.selections.filter((pick) => pick.playerId !== player.id)
+        .map(({ playerId, target, confirmed, extraTargetIds, sacrificeCub }) => ({
+          playerId, targetId: target, confirmed,
+          ...(extraTargetIds ? { extraTargetIds } : {}),
+          ...(sacrificeCub ? { sacrificeCub } : {}),
+        })),
     });
   }
   for (const task of abilities.filter(({ playerId }) => playerId === player.id)) {
@@ -95,7 +101,8 @@ export function nightStepsFor(state: GameState, player: PlayerState): NightStepV
     }
     const dependency = unmetDependency(state, task);
     if (dependency) {
-      views.push({ id: task.id, kind: 'WAITING', waitingFor: dependency.key, message: dependency.message });
+      views.push({ id: task.id, kind: 'WAITING', waitingFor: dependency.key, message: dependency.message,
+        ...(task.required ? { required: true } : {}) });
       continue;
     }
     const view = RoleRegistry[player.effectiveRole]?.abilityView?.(state, player, task);

@@ -10,8 +10,13 @@ export function removePlayer(state: GameState, playerId: string): void {
   if (!player) reject('UNKNOWN_PLAYER', 'Không tìm thấy người chơi.');
   const ownsPrompt = state.resolution?.prompt?.playerId === playerId;
   if (player.status !== 'ALIVE' && !ownsPrompt) reject('NOT_ALIVE', 'Người chơi này không thể bị loại.');
-  // D-28: administrative removal has no gameplay death triggers.
+  // D-28: removal triggers no death effects except the Lover link (owner decision 2026-12-10).
   player.status = 'REMOVED';
+  const partner = state.players.find(({ id }) => id === player.loverId);
+  if (partner?.status === 'ALIVE') {
+    state.pendingLinkedDeaths = [...(state.pendingLinkedDeaths ?? []),
+      { victim: partner.id, cause: 'LOVER', source: player.id, protectable: false }];
+  }
   delete player.revealedRole;
   state.readyIds = state.readyIds.filter((id) => id !== playerId);
   record(state, { kind: 'PUBLIC' }, 'PLAYER_REMOVED', { playerId });

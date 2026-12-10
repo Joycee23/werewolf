@@ -46,7 +46,11 @@ describe('victory checkpoints and the Death Queue', () => {
     game.night(hunter);
     expect(game.state.phase).toBe('NIGHT_DEATH_TRIGGERS');
     expect(game.checks()).toEqual([]);
-    expect(viewFor(game.state, hunter)).toEqual({ kind: 'DEAD_SCREEN', shot: { targets: game.ids(), deadline: 90_000 } });
+    expect(viewFor(game.state, hunter)).toEqual({ kind: 'DEAD_SCREEN', shot: {
+      targets: game.ids(), deadline: 90_000,
+      targetNames: Object.fromEntries(game.state.players.filter(({ id }) => game.ids().includes(id))
+        .map(({ id, name }) => [id, name])),
+    } });
     expect(game.view(observer)).toMatchObject({ phase: 'NIGHT', deadline: null, currentTask: { kind: 'WAITING' } });
     const hostView = viewFor(game.state, 'HOST');
     expect(hostView).toMatchObject({ phase: 'NIGHT', pendingPlayerIds: [hunter], deadline: null });

@@ -57,6 +57,7 @@ export interface DeathResolution {
 }
 
 export interface NoiseTask {
+  retries?: number;
   playerId: PlayerId;
   left: number;
   operator: '+' | '-';
@@ -136,6 +137,8 @@ export interface GameState {
   night: NightState | null;
   vote: VoteState | null;
   deathQueue: DeathEvent[];
+  /** D-28: linked deaths caused by host removal, applied at the next death resolution. */
+  pendingLinkedDeaths?: DeathEvent[];
   resolution: DeathResolution | null;
   reports: DeathReport[];
   publishedVotes: PublishedVote[];
