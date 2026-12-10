@@ -35,3 +35,15 @@ These resolve points the three rule files leave open. Each is marked so the owne
 | D-29 | Noise | Levels: wolf-faction roles 0–10 (3 choices), Villager 0–30 (4 choices), everyone else 0–20 (3 choices), using effectiveRole at night start. a±b with a,b,result within [0,max]; distractors distinct, within range. Wrong answer keeps the same choices. Exactly one per living player per night. |
 | D-30 | Minimum players | 4 players (bots count). At least 1 wolf-faction role; roles total must equal player count; singleton roles (all except Werewolf, Villager) max 1; Twins exactly 0 or 2. |
 | D-31 | Chat | Living players chat during the day; wolves have a private pack chat at night; dead/removed players cannot read new messages. |
+
+## Online moderator mode (owner request 2026-12-10)
+
+The owner wants the game to feel like the real-life game with a moderator: the server is the moderator ("vẫn để server làm quản trò"). The Noise task stays only for the in-person mode.
+
+| ID | Topic | Decision |
+|---|---|---|
+| D-32 | Play mode | Setting `playMode: 'ONLINE' \| 'IN_PERSON'`, default ONLINE. IN_PERSON = existing behaviour (Noise task, concurrent night steps, spec v3.0 §8–10). ONLINE = no Noise task; the night is run as a sequence of moderator calls. |
+| D-33 | Call order (ONLINE) | Night 1 only: Cupid → Twins → Doppelganger. Every night: Bodyguard → Seer → Werewolves (pack pick; Big Bad Wolf side choice and Wolf Cub extras/sacrifice happen inside this call) → Wolf Seer → Witch → Vampire → Cult Leader. Order follows the owner's reference (BoardgameVN slide 9) adapted to our 20 roles. Hunter/Tough Guy/Cursed/etc. have no call. Resolution of deaths is unchanged and happens after the last call. |
+| D-34 | Which calls happen | A call happens if its role is in the game's role list (the role list is public in the lobby), even if every holder is dead/removed — the moderator calls dead roles too so nobody can deduce who is alive. Drunk acts in its effective role's call; Doppelganger after copying acts in the copied role's call from the next night; a converted Cursed wakes with the wolves. |
+| D-35 | Call timing | Each call lasts at least `callMinSeconds` (default 6) and ends when every living actor of that call has finished (or skipped) and the minimum has elapsed. If nobody alive holds the role, it ends after a random `callMinSeconds..callMinSeconds+4` s (seeded RNG) so length does not leak. Max length `callMaxSeconds` (default 45; V31). On max: optional steps are skipped, wolf pack uses D-02 plurality. With ruleMode V30 there is no max (only host Remove unblocks). |
+| D-36 | What players see (ONLINE) | During a call, everyone not acting in it sees the dark "Cả làng đang ngủ" screen with the public caption of the current call ("Ma Sói đang thức dậy…"). Actors see their action panel. No one sees who the actors are. Wolves see teammates during the wolf call; wolf night chat is open only during the wolf call. Optional voice narration (client-side Web Speech, Vietnamese) reads the captions; each player can mute it. |
