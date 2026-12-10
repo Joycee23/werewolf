@@ -1,6 +1,6 @@
 import type {
   AbilityInput, Checkpoint, DeathReport, Faction, GameSettings, JudgmentChoice, PlayerId, PlayerStatus,
-  PrivateResult, PublicPhase, PublishedVote, RoleId, TimelineEvent, Winner,
+  NightCallRole, PrivateResult, PublicPhase, PublishedVote, RoleId, TimelineEvent, Winner,
 } from '@masoi/shared';
 import { reject } from './reject.js';
 
@@ -98,6 +98,13 @@ export interface NightState {
   noise: NoiseTask[];
   abilities: AbilityTask[];
   pack: { finalized: boolean; targets: PlayerId[]; selections: PackSelection[]; sacrificeId?: PlayerId };
+  calls?: {
+    order: NightCallRole[];
+    index: number;
+    callStartedAt: number;
+    minEndsAt: number;
+    empty: boolean;
+  };
 }
 
 export interface Ballot<T> {

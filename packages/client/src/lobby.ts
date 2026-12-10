@@ -1,5 +1,6 @@
-import { balanceScore, defaultSettings, MAX_ROOM_PLAYERS, ROLE_CATALOGUE, ROLE_IDS, roleCounts, V30_VOTING_DURATIONS } from '@masoi/shared';
-import type { ClientMessage, GameSettings, LobbyView, RoleId } from '@masoi/shared';
+import { balanceScore, defaultSettings, MAX_ROOM_PLAYERS, PLAY_MODE_LABELS, ROLE_CATALOGUE, ROLE_IDS,
+  roleCounts, V30_VOTING_DURATIONS } from '@masoi/shared';
+import type { ClientMessage, GameSettings, LobbyView, PlayMode, RoleId } from '@masoi/shared';
 import { emblem, glyph } from './art.js';
 import { button, clock, el, heading, panel, placeholder, selectField, toggle } from './dom.js';
 import { balanceLabel, roleName } from './model.js';
@@ -27,7 +28,7 @@ export function settingsGroups(
   function check(key: 'witchKnowsVictim' | 'showHistory' | 'readyToVote' | 'chatEnabled' | 'judgment', label: string) {
     return toggle(label, current[key], (v) => change?.(key, v), lock);
   }
-  function seconds(key: 'discussionSeconds' | 'votingSeconds' | 'nightTimeoutSeconds', label: string) {
+  function seconds(key: 'discussionSeconds' | 'votingSeconds' | 'nightTimeoutSeconds' | 'callMinSeconds' | 'callMaxSeconds', label: string) {
     if (current[key] === null) return el('p', { class: 'field' }, label, el('span', { class: 'muted' }, 'Không giới hạn'));
     const input = el('input', { type: 'number', min: .001, step: .001, value: current[key], disabled: lock,
       'data-focus': label });
@@ -44,6 +45,17 @@ export function settingsGroups(
     return details;
   }
   const v30 = current.ruleMode === 'V30';
+  const online = current.playMode === 'ONLINE';
+  const playMode = el('fieldset', { class: 'play-mode' }, el('legend', {}, 'Cách chơi'),
+    ...(['ONLINE', 'IN_PERSON'] as const).map((mode) => {
+      const input = el('input', { type: 'radio', name: 'playMode', value: mode,
+        checked: current.playMode === mode, disabled: lock, 'data-focus': 'playMode:' + mode });
+      input.onchange = (event) => {
+        const target = event.currentTarget as HTMLInputElement;
+        if (target.checked) change?.('playMode', target.value as PlayMode);
+      };
+      return el('label', { class: 'check' }, input, PLAY_MODE_LABELS[mode]);
+    }));
   const durations = V30_VOTING_DURATIONS.map((n) =>
     [String(n), n === null ? 'Không giới hạn' : (n / 60) + ' phút'] as const);
   const pool = el('fieldset', { class: 'pool' }, el('legend', {}, 'Danh sách vai của Say Rượu'),
@@ -53,7 +65,10 @@ export function settingsGroups(
       }, lock)));
   return el('div', { class: 'settings-groups' },
     group('basic', 'Luật cơ bản',
+      playMode,
       select('ruleMode', 'Phiên bản luật', [['V31', 'V3.1'], ['V30', 'V3.0']]),
+      online && seconds('callMinSeconds', 'Thời gian gọi vai tối thiểu (giây)'),
+      online && seconds('callMaxSeconds', 'Thời gian gọi vai tối đa (giây)'),
       select('deathReveal', 'Vai trò khi chết', [['REVEAL', 'Công khai'], ['NO_REVEAL', 'Giữ kín']]),
       select('winnerMode', 'Cách tính chiến thắng', [['MULTIPLE', 'Nhiều phe có thể thắng'], ['EXCLUSIVE', 'Một phe thắng']]),
       check('chatEnabled', 'Cho phép trò chuyện trong trận'), check('showHistory', 'Hiện lịch sử cuối trận')),
@@ -66,7 +81,7 @@ export function settingsGroups(
       v30 && select('tieRule', 'Khi hòa phiếu', ties),
       v30 && current.judgment && select('judgmentTieRule', 'Khi hòa phiếu phán xét', ties)),
     group('advanced', 'Nâng cao',
-      seconds('nightTimeoutSeconds', 'Thời hạn ban đêm (giây)'),
+      !online && seconds('nightTimeoutSeconds', 'Thời hạn ban đêm (giây)'),
       select('bodyguardScope', 'Phạm vi bảo vệ', [['WEREWOLF_ONLY', 'Chỉ đòn của Sói'], ['ALL_ROLES', 'Đòn của mọi vai']]),
       check('witchKnowsVictim', 'Phù Thủy biết mục tiêu của Sói'),
       select('wolfCubMode', 'Khi Sói Con chết', [['NEXT_NIGHT', 'Thêm mục tiêu đêm kế tiếp'],
@@ -155,9 +170,11 @@ export function lobbyScreen(options: {
         const defaults = defaultSettings(settingsForm.settings.ruleMode);
         settingsForm.settings.votingSeconds = defaults.votingSeconds;
         settingsForm.settings.nightTimeoutSeconds = defaults.nightTimeoutSeconds;
+        settingsForm.settings.callMaxSeconds = defaults.callMaxSeconds === null
+          ? null : Math.max(defaults.callMaxSeconds, settingsForm.settings.callMinSeconds);
         settingsForm.settings.judgment = defaults.judgment;
       }
-      if (key === 'ruleMode' || key === 'judgment' || key === 'drunkPool') rerender();
+      if (key === 'playMode' || key === 'ruleMode' || key === 'judgment' || key === 'drunkPool') rerender();
       else {
         const save = document.querySelector<HTMLButtonElement>('[data-focus="save-settings"]');
         if (save) save.disabled = busy;
@@ -208,6 +225,7 @@ export function hostPanel(options: {
   const { view, selfId, send, confirm } = options;
   return el('div', { class: 'stack' }, el('div', { class: 'summary-line' },
     el('p', { class: 'host-phase' }, options.phase + ' · Vòng ' + view.round), clock(view.deadline)),
+    view.nightStatus && el('p', { class: 'muted', role: 'status' }, view.nightStatus),
     view.phase === 'DAY_DISCUSSION' && button('Bắt đầu bỏ phiếu', () =>
       send({ type: 'COMMAND', command: { type: 'START_VOTING' } }), { class: 'primary', 'data-focus': 'start-voting' }),
     heading('Trạng thái người chơi'),

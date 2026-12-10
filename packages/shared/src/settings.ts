@@ -3,11 +3,19 @@ import type { RoleCounts, RoleId } from './roles.js';
 import { presetFor } from './presets.js';
 
 export type RuleMode = 'V31' | 'V30';
+export type PlayMode = 'ONLINE' | 'IN_PERSON';
+export const PLAY_MODE_LABELS: Record<PlayMode, string> = {
+  ONLINE: 'Chơi online — app làm quản trò, gọi từng vai',
+  IN_PERSON: 'Ngồi chung một phòng — có bài tính che vai',
+};
 export type TieRule = 'ALL_LIVE' | 'ALL_DIE';
 export const V30_VOTING_DURATIONS = [60, 120, 180, 240, 300, null] as const;
 
 export interface GameSettings {
   ruleMode: RuleMode;
+  playMode: PlayMode;
+  callMinSeconds: number;
+  callMaxSeconds: number | null;
   deathReveal: 'REVEAL' | 'NO_REVEAL';
   bodyguardScope: 'WEREWOLF_ONLY' | 'ALL_ROLES';
   witchKnowsVictim: boolean;
@@ -30,6 +38,9 @@ export interface GameSettings {
 export function defaultSettings(ruleMode: RuleMode = 'V31'): GameSettings {
   return {
     ruleMode,
+    playMode: 'ONLINE',
+    callMinSeconds: 6,
+    callMaxSeconds: ruleMode === 'V31' ? 45 : null,
     deathReveal: 'REVEAL',
     bodyguardScope: 'WEREWOLF_ONLY',
     witchKnowsVictim: true,
@@ -81,6 +92,7 @@ function positiveSeconds(value: unknown): boolean {
 
 const choices = {
   ruleMode: ['V31', 'V30'],
+  playMode: ['ONLINE', 'IN_PERSON'],
   deathReveal: ['REVEAL', 'NO_REVEAL'],
   bodyguardScope: ['WEREWOLF_ONLY', 'ALL_ROLES'],
   wolfCubMode: ['NEXT_NIGHT', 'SAME_NIGHT_SACRIFICE'],
@@ -105,15 +117,27 @@ export function validateSettings(value: unknown): SettingsIssue[] {
   if (!positiveSeconds(value.discussionSeconds)) {
     issue('discussionSeconds', 'Thời gian thảo luận phải lớn hơn không.');
   }
+  const minimum = value.callMinSeconds;
+  const maximum = value.callMaxSeconds;
+  if (typeof minimum !== 'number' || !positiveSeconds(minimum)
+    || !Number.isSafeInteger(minimum * 1000 + 4000)) {
+    issue('callMinSeconds', 'Thời gian gọi vai tối thiểu phải lớn hơn không.');
+  }
   if (value.ruleMode === 'V30') {
     if (!(V30_VOTING_DURATIONS as readonly unknown[]).includes(value.votingSeconds)) {
       issue('votingSeconds', 'Thời gian bỏ phiếu phải từ một đến năm phút hoặc không giới hạn.');
     }
     if (value.nightTimeoutSeconds !== null) issue('nightTimeoutSeconds', 'Chế độ V30 không giới hạn thời gian ban đêm.');
+    if (maximum !== null) issue('callMaxSeconds', 'Chế độ V30 không giới hạn thời gian gọi vai.');
   }
   if (value.ruleMode === 'V31') {
     if (!positiveSeconds(value.votingSeconds)) issue('votingSeconds', 'Thời gian bỏ phiếu phải lớn hơn không.');
     if (!positiveSeconds(value.nightTimeoutSeconds)) issue('nightTimeoutSeconds', 'Thời gian ban đêm phải lớn hơn không.');
+    if (typeof maximum !== 'number' || !positiveSeconds(maximum)) {
+      issue('callMaxSeconds', 'Thời gian gọi vai tối đa phải lớn hơn không.');
+    } else if (typeof minimum === 'number' && maximum < minimum) {
+      issue('callMaxSeconds', 'Thời gian gọi vai tối đa phải bằng hoặc lớn hơn mức tối thiểu.');
+    }
     if (value.judgment === true) issue('judgment', 'Phán xét chỉ có trong chế độ V30.');
   }
 

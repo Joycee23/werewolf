@@ -2,7 +2,8 @@ import type { Command, RejectCode } from '@masoi/shared';
 import { answerDeathPrompt, beginDeathResolution, publishDeaths } from './death.js';
 import { removePlayer, setConnected } from './host.js';
 import {
-  actOnAbility, deliverNightResults, expireNight, nightIsComplete, refreshNightTasks, resolveNightAttacks, startNight,
+  actOnAbility, advanceNight, currentCallRole, deliverNightResults, expireNight, refreshNightTasks, resolveNightAttacks,
+  startNight,
 } from './night.js';
 import { answerNoise } from './noise.js';
 import { reject, RuleRejection } from './reject.js';
@@ -50,10 +51,13 @@ export function tick(previous: GameState, { now }: EngineContext): EngineResult 
   return result(() => {
     validateTime(now, previous.now);
     const state = structuredClone(previous);
-    if (state.deadline === null || now < state.deadline) return state;
+    const next = pendingDeadline(state);
+    if (next === null || now < next) return state;
     state.now = now;
     switch (state.phase) {
-      case 'NIGHT': expireNight(state); break;
+      case 'NIGHT':
+        if (state.deadline !== null && now >= state.deadline) expireNight(state);
+        break;
       case 'NIGHT_DEATH_TRIGGERS':
       case 'DAY_DEATH_TRIGGERS':
         answerDeathPrompt(state, state.resolution!.prompt!.playerId, null);
@@ -69,6 +73,8 @@ export function tick(previous: GameState, { now }: EngineContext): EngineResult 
 }
 
 export function pendingDeadline(state: GameState): number | null {
+  const minimum = state.phase === 'NIGHT' ? state.night?.calls?.minEndsAt : undefined;
+  if (minimum !== undefined && state.now < minimum) return minimum;
   return state.deadline;
 }
 
@@ -115,10 +121,14 @@ function dispatch(state: GameState, command: Command): void {
   switch (command.type) {
     case 'ANSWER_NOISE':
       requirePhase(state, 'NIGHT');
+      if (state.night!.calls) reject('FORBIDDEN', 'Chế độ chơi online không có bài tính ban đêm.');
       return answerNoise(state, player.id, command.answer);
     case 'WOLF_PICK':
     case 'WOLF_CONFIRM':
       requirePhase(state, 'NIGHT');
+      if (state.night!.calls && currentCallRole(state) !== 'WEREWOLF') {
+        reject('INVALID_PHASE', 'Chưa đến lượt gọi của bầy Sói.');
+      }
       actForPack(state, player, command);
       return refreshNightTasks(state);
     case 'USE_ABILITY':
@@ -168,7 +178,7 @@ function finishResolution(state: GameState): void {
 function advance(state: GameState): void {
   switch (state.phase) {
     case 'NIGHT':
-      if (!nightIsComplete(state)) return;
+      if (!advanceNight(state)) return;
       beginDeathResolution(state, 'NIGHT', resolveNightAttacks(state));
       return finishResolution(state);
     case 'DAY_DISCUSSION':

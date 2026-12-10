@@ -13,6 +13,7 @@ import { button, el, heading, panel, patchContent, placeholder } from './dom.js'
 import { hostPanel, lobbyScreen } from './lobby.js';
 import type { Confirm, Group, SettingsForm } from './lobby.js';
 import { countdown, phases, screenFor, websocketAddress } from './model.js';
+import { narrationLines, vietnameseVoice } from './narration.js';
 import { VillageScene } from './scene.js';
 import { dawnContent, deadScreen, endScreen, table, voteKey } from './table.js';
 import type { TableState } from './table.js';
@@ -37,6 +38,8 @@ const drawer = el('dialog', { class: 'drawer', 'aria-labelledby': 'drawer-title'
 const modal = el('dialog', { class: 'modal', 'aria-labelledby': 'modal-title' });
 app.append(siteHeader, content, notice, drawer, modal);
 const scene = new VillageScene(document.querySelector<HTMLCanvasElement>('#village')!);
+const speech = 'SpeechSynthesisUtterance' in window ? window.speechSynthesis : undefined;
+let narrationEnabled = preferences.narration;
 
 const defaultAddress = location.protocol === 'file:'
   ? (import.meta.env.MASOI_SERVER_URL?.trim() || 'http://localhost:8787')
@@ -113,6 +116,7 @@ function send(message: ClientMessage): void {
 function command(value: ClientCommand): void { send({ type: 'COMMAND', command: value }); }
 
 function resetRoom(): void {
+  if (narrationEnabled) speech?.cancel();
   closeDialog(drawer);
   closeDialog(modal);
   seenDawns.clear();
@@ -195,6 +199,10 @@ function receive(message: ServerMessage): void {
       if (message.view.kind !== 'DEAD_SCREEN' && message.view.gameId !== gameId) {
         resetMatch(message.view.gameId);
       }
+      if (narrationEnabled) {
+        if (message.view.kind === 'DEAD_SCREEN') speech?.cancel();
+        else narrate(narrationLines(own, message.view));
+      }
       if (message.view.kind === 'PLAYER') updateTable(message.view);
       else {
         closeDialog(drawer);
@@ -238,9 +246,9 @@ function updateTable(view: LivingView): void {
     tableState.roleOpen = true;
     tableState.roleRevealedAt = performance.now();
   }
-  if (view.currentTask.kind === 'NIGHT') {
-    const night = view.gameId + ':' + view.round;
-    const retries = view.currentTask.noise.retries ?? 0;
+  if (view.phase === 'NIGHT') {
+    const night = view.gameId + ':' + view.round + (view.currentCall ? ':' + view.currentCall.callId : '');
+    const retries = view.currentTask.kind === 'NIGHT' ? view.currentTask.noise?.retries ?? 0 : 0;
     if (lastNight !== night) {
       lastNight = night;
       lastRetries = retries;
@@ -260,6 +268,26 @@ function updateTable(view: LivingView): void {
     if (!seenVotes.has(key)) tableState.newVotes.add(key);
     seenVotes.add(key);
   }
+}
+
+function narrate(lines: string[]): void {
+  if (!speech || lines.length === 0) return;
+  speech.cancel();
+  const voice = vietnameseVoice(speech.getVoices());
+  for (const line of lines) {
+    const utterance = new SpeechSynthesisUtterance(line);
+    utterance.lang = 'vi-VN';
+    if (voice) utterance.voice = voice;
+    speech.speak(utterance);
+  }
+}
+
+function toggleNarration(): void {
+  narrationEnabled = !narrationEnabled;
+  preferences.narration = narrationEnabled;
+  if (!narrationEnabled) speech?.cancel();
+  else if (own?.kind === 'PLAYER' && own.currentCall) narrate([own.currentCall.caption]);
+  render();
 }
 
 function closeDialog(dialog: HTMLDialogElement): void {
@@ -442,9 +470,17 @@ function render(): void {
   const dead = kind === 'DEAD';
   siteHeader.hidden = dead;
   document.body.classList.toggle('is-dead', dead);
+  document.body.classList.toggle('is-online-night', kind === 'TABLE' && screen.night && screen.view.playMode === 'ONLINE');
   document.body.dataset.screen = kind.toLowerCase();
   const chat = kind === 'TABLE' ? availableChat(screen.view) : undefined;
+  const online = (kind === 'TABLE' && screen.view.playMode === 'ONLINE')
+    || (kind === 'LOBBY' && screen.view.settings.playMode === 'ONLINE');
   patchContent(toolsNode, el('div', { class: 'toolbar-links' },
+    online && speech
+      ? button(glyph(narrationEnabled ? 'speaker' : 'speaker-off'), toggleNarration, {
+        class: 'voice-toggle', 'data-focus': 'narration', 'aria-label': 'Giọng quản trò',
+        'aria-pressed': String(narrationEnabled), title: narrationEnabled ? 'Tắt giọng quản trò' : 'Bật giọng quản trò',
+      }) : null,
     chat ? button('Trò chuyện', () => showDrawer(chat), { class: 'quiet', 'data-focus': 'chat-drawer' }) : null,
     kind === 'TABLE' && host ? button('Quản lý trận', () => showDrawer('HOST'), { class: 'quiet', 'data-focus': 'host-drawer' }) : null));
   const oldScroll = readChatScroll(content);

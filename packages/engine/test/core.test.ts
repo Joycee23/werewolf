@@ -7,7 +7,8 @@ import { Game, seatsFor, unwrap } from './game.js';
 
 const village: RoleCounts = roleCounts({ WEREWOLF: 1, VILLAGER: 4 });
 const lobby = (roles: RoleCounts, count = 5) => ({
-  gameId: 'trận-1', seed: 'lửa-trại', settings: { ...defaultSettings(), roles }, seats: seatsFor(count), now: 100,
+  gameId: 'trận-1', seed: 'lửa-trại', settings: { ...defaultSettings(), roles, playMode: 'IN_PERSON' as const },
+  seats: seatsFor(count), now: 100,
 });
 
 describe('setup, atomicity and persistence', () => {

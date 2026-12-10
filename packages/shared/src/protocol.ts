@@ -9,6 +9,16 @@ export type Checkpoint = 'A' | 'B';
 export type WinnerKind = 'TANNER' | 'LOVERS' | 'VAMPIRE' | 'CULT' | 'WEREWOLF' | 'VILLAGE';
 export type PublicPhase = 'NIGHT' | 'DAY_DISCUSSION' | 'VOTING' | 'REVOTE' | 'JUDGMENT';
 
+export type NightCallRole = Extract<RoleId, 'CUPID' | 'TWINS' | 'DOPPELGANGER' | 'BODYGUARD'
+  | 'SEER' | 'WEREWOLF' | 'WOLF_SEER' | 'WITCH' | 'VAMPIRE' | 'CULT_LEADER'>;
+
+export interface NightCallView {
+  callId: string;
+  role: NightCallRole;
+  caption: string;
+  endsAt?: number;
+}
+
 export interface SeatInput {
   id: PlayerId;
   name: string;
@@ -215,6 +225,8 @@ export interface LivingView {
   gameId: string;
   round: number;
   phase: PublicPhase;
+  playMode?: 'ONLINE';
+  currentCall?: NightCallView;
   deadline: number | null;
   self: { id: PlayerId; role: RoleId; faction: Faction };
   seats: PublicSeat[];
@@ -229,7 +241,8 @@ export interface LivingView {
   chatEnabled?: boolean;
   voteStyle?: 'LOCK_UNLOCK' | 'PERMANENT';
   currentTask:
-    | { kind: 'NIGHT'; noise: NoiseView; steps: NightStepView[] }
+    | { kind: 'NIGHT'; noise?: NoiseView; steps: NightStepView[] }
+    | { kind: 'SLEEPING'; caption: string }
     | { kind: 'DISCUSSION'; canReady: boolean; ready: boolean; readyCount?: number }
     | { kind: 'WAITING'; message: string }
     | VotingView
@@ -249,6 +262,7 @@ export type PlayerView =
     deadline: number | null;
     seats: Omit<PublicSeat, 'revealedRole'>[];
     pendingPlayerIds: PlayerId[];
+    nightStatus?: string;
     disconnectedPlayerIds: PlayerId[];
     settings: GameSettings;
   }

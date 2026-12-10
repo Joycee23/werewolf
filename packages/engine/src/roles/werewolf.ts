@@ -1,7 +1,7 @@
 import type { PackOptions, PlayerCommand, PlayerId } from '@masoi/shared';
 import { reject } from '../reject.js';
 import type { GameState, PackSelection, PlayerState } from '../state.js';
-import { livingPlayers, record } from '../state.js';
+import { isLiving, livingPlayers, record } from '../state.js';
 import { RoleRegistry } from './registry.js';
 import type { RoleDefinition } from './registry.js';
 
@@ -43,7 +43,8 @@ export function allWolfTargets(state: GameState): PlayerId[] {
     const target = RoleRegistry[player.effectiveRole]?.wolfSideTarget?.(state, player);
     return target === undefined ? [] : [target];
   });
-  return [...new Set([...targets, ...sides])];
+  const allTargets = [...new Set([...targets, ...sides])];
+  return state.night!.calls ? allTargets.filter((id) => isLiving(state, id)) : allTargets;
 }
 
 function samePlan(first: PackPlan, second: PackPlan): boolean {

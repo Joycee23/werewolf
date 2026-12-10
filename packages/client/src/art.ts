@@ -36,11 +36,14 @@ export function emblem(role: RoleId, faction: Faction = ROLE_CATALOGUE[role].bas
   return svg;
 }
 
-export function glyph(name: 'copy' | 'arrow' | 'flame'): SVGSVGElement {
+export function glyph(name: 'copy' | 'arrow' | 'flame' | 'moon' | 'speaker' | 'speaker-off'): SVGSVGElement {
   const paths = {
     copy: '<rect x="8" y="8" width="11" height="12" rx="2"/><path d="M15 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2"/>',
     arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
     flame: '<path d="M12 3c3 5 7 7 7 12a7 7 0 0 1-14 0c0-3 2-5 3-6 0 3 2 4 2 4 3-4 2-7 2-10Z"/><path d="M10 18c0-2 2-3 2-4 2 2 3 3 2 5"/>',
+    moon: '<path d="M20.7 14.4A9.2 9.2 0 0 1 9.6 3.3a9.2 9.2 0 1 0 11.1 11.1Z"/>',
+    speaker: '<path d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/>',
+    'speaker-off': '<path d="M4 9h4l5-4v14l-5-4H4zM16 10l4 4m0-4-4 4"/>',
   };
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');

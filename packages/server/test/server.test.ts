@@ -6,7 +6,7 @@ import Database from 'better-sqlite3';
 import { WebSocket } from 'ws';
 import { afterEach, describe, expect, test } from 'vitest';
 import { defaultSettings, roleCounts, ROOM_CODE_ALPHABET } from '@masoi/shared';
-import type { ClientMessage, LivingView, PlayerCommand, PlayerView, ServerMessage } from '@masoi/shared';
+import type { ClientMessage, LivingView, PlayMode, PlayerCommand, PlayerView, ServerMessage } from '@masoi/shared';
 import { startServer } from '../src/index.js';
 import type { RunningServer, ServerOptions } from '../src/index.js';
 
@@ -106,8 +106,14 @@ async function connect(running: RunningServer, message?: ClientMessage): Promise
   return client;
 }
 
-function create(running: RunningServer): Promise<Client> {
-  return connect(running, { type: 'CREATE_ROOM', name: '  Chủ phòng  ' });
+async function create(running: RunningServer, playMode: PlayMode = 'IN_PERSON'): Promise<Client> {
+  const host = await connect(running, { type: 'CREATE_ROOM', name: '  Chủ phòng  ' });
+  const lobby = await host.next('LOBBY');
+  if (lobby.view.settings.playMode !== playMode) {
+    host.send({ type: 'UPDATE_SETTINGS', settings: { ...lobby.view.settings, playMode } });
+    await host.next('LOBBY', ({ view }) => view.settings.playMode === playMode);
+  }
+  return host;
 }
 
 function joinRoom(running: RunningServer, host: Client, number: number): Promise<Client> {
@@ -125,7 +131,7 @@ function night(view: PlayerView): view is LivingView & { currentTask: Extract<Li
 }
 
 function answerNoise(client: Client, view: PlayerView): void {
-  if (!night(view)) throw new Error('Expected a night task.');
+  if (!night(view) || !view.currentTask.noise) throw new Error('Expected a Noise task.');
   const { left, operator, right } = view.currentTask.noise;
   client.command({ type: 'ANSWER_NOISE', answer: operator === '+' ? left + right : left - right });
 }
@@ -316,7 +322,7 @@ describe('Ma Sói server', () => {
     const host = await create(running);
     const clients = [host];
     for (let index = 2; index <= 6; index++) clients.push(await joinRoom(running, host, index));
-    host.send({ type: 'UPDATE_SETTINGS', settings: { ...defaultSettings(), deathReveal: 'NO_REVEAL' } });
+    host.send({ type: 'UPDATE_SETTINGS', settings: { ...defaultSettings(), playMode: 'IN_PERSON', deathReveal: 'NO_REVEAL' } });
     host.send({ type: 'SET_ROLES', roles: { WEREWOLF: 2, VILLAGER: 4 } });
     host.send({ type: 'START_GAME' });
     const entries = await Promise.all(clients.map(async (client) => ({ client, view: (await client.ownView(night)).view })));
@@ -370,13 +376,13 @@ describe('Ma Sói server', () => {
     const guest = await joinRoom(running, host, 2);
     await addBot(host, 3);
     await addBot(host, 4);
-    host.send({ type: 'UPDATE_SETTINGS', settings: { ...defaultSettings(), chatEnabled: false } });
+    host.send({ type: 'UPDATE_SETTINGS', settings: { ...defaultSettings(), playMode: 'IN_PERSON', chatEnabled: false } });
     host.send({ type: 'CHAT', text: 'Hẹn gặp trong trận' });
     await guest.next('CHAT', ({ channel }) => channel === 'LOBBY');
     host.send({ type: 'START_GAME' });
     const nightView = (await guest.ownView(night)).view;
     answerNoise(guest, nightView);
-    const completed = (await guest.ownView((view) => night(view) && view.currentTask.noise.completed)).view;
+    const completed = (await guest.ownView((view) => night(view) && view.currentTask.noise?.completed === true)).view;
     guest.send({ type: 'CHAT', text: 'Kênh đã tắt' });
     expect((await guest.next('REJECTED')).error).toBe('FORBIDDEN');
 
@@ -400,7 +406,8 @@ describe('Ma Sói server', () => {
     const guest = await joinRoom(running, host, 2);
     await joinRoom(running, host, 3);
     await joinRoom(running, host, 4);
-    host.send({ type: 'UPDATE_SETTINGS', settings: { ...defaultSettings(), nightTimeoutSeconds: 0.4, discussionSeconds: 0.4 } });
+    host.send({ type: 'UPDATE_SETTINGS', settings: { ...defaultSettings(), playMode: 'IN_PERSON',
+      nightTimeoutSeconds: 0.4, discussionSeconds: 0.4 } });
     host.send({ type: 'START_GAME' });
     const initial = (await guest.ownView(night)).view;
     expect(night(initial)).toBe(true);
@@ -415,6 +422,10 @@ describe('Ma Sói server', () => {
     expect(row.meta_json).not.toContain(guest.session.sessionToken);
     const eventCount = () => (inspection.prepare('SELECT count(*) AS n FROM events').get() as { n: number }).n;
     const countBefore = eventCount();
+    inspection.prepare(`UPDATE rooms
+      SET meta_json = json_remove(meta_json, '$.settings.playMode', '$.settings.callMinSeconds', '$.settings.callMaxSeconds'),
+        state_json = json_remove(state_json, '$.settings.playMode', '$.settings.callMinSeconds', '$.settings.callMaxSeconds')
+      WHERE code = ?`).run(host.session.code);
     await delay(Math.max(0, initial.deadline! - Date.now()) + 15);
     const reboot = await server({ databasePath });
     const restored = await connect(reboot, { type: 'RECONNECT', sessionToken: guest.session.sessionToken });
@@ -456,7 +467,7 @@ describe('Ma Sói server', () => {
       if (task.kind === 'NIGHT') {
         const { noise } = task;
         const step = task.steps.find((item) => item.kind === 'WOLF_TARGET');
-        if (!noise.completed) {
+        if (noise && !noise.completed) {
           const answer = noise.operator === '+' ? noise.left + noise.right : noise.left - noise.right;
           command = { type: 'ANSWER_NOISE', answer };
         } else if (step?.kind === 'WOLF_TARGET' && !step.confirmed) {
@@ -496,7 +507,7 @@ describe('Ma Sói server', () => {
     const discussionSeconds = readyEarly ? 10 : 1.5;
     const settings = defaultSettings();
     host.send({ type: 'UPDATE_SETTINGS', settings: {
-      ...settings, discussionSeconds, roles: roleCounts({ WEREWOLF: 1, VILLAGER: 5 }),
+      ...settings, playMode: 'IN_PERSON', discussionSeconds, roles: roleCounts({ WEREWOLF: 1, VILLAGER: 5 }),
     } });
     let firstBotReadyAt: number | undefined;
     host.watchViews((view) => {
@@ -545,5 +556,94 @@ describe('Ma Sói server', () => {
       kind: 'GAME_END', checkpoint: 'A',
       roles: expect.arrayContaining([expect.objectContaining({ id: targetId, status: 'DEAD' })]),
     });
+  });
+
+  test('finishes an online game with bots acting inside moderator calls', async () => {
+    const databasePath = join(fixtureDir(), 'online.db');
+    const running = await server({ databasePath, botDelayMs: [105, 135] });
+    const host = await create(running, 'ONLINE');
+    expect((await host.next('LOBBY')).view.settings).toMatchObject({
+      playMode: 'ONLINE', callMinSeconds: 6, callMaxSeconds: 45,
+    });
+    const bots = new Set<string>();
+    for (let size = 2; size <= 6; size++) {
+      const { view } = await addBot(host, size);
+      bots.add(view.seats.at(-1)!.id);
+    }
+    host.send({ type: 'UPDATE_SETTINGS', settings: {
+      ...defaultSettings(), roles: roleCounts({ WEREWOLF: 2, SEER: 1, VILLAGER: 3 }),
+      callMinSeconds: 0.06, callMaxSeconds: 0.38, discussionSeconds: 0.09, votingSeconds: 0.4,
+    } });
+    const played = new Set<string>();
+    host.watchViews((view) => {
+      if (!night(view)) return;
+      expect(view.currentTask.noise).toBeUndefined();
+      const step = wolfTarget(view);
+      const seer = view.currentTask.steps.find(({ kind }) => kind === 'SEER');
+      const command: PlayerCommand | undefined = step && !step.confirmed
+        ? step.selected === null ? { type: 'WOLF_PICK', targetId: step.firstPick?.targetId ?? step.targets[0]! }
+          : { type: 'WOLF_CONFIRM' }
+        : seer ? { type: 'SKIP_ABILITY', stepId: seer.id } : undefined;
+      const key = view.currentCall?.callId + ':' + command?.type;
+      if (!command || played.has(key)) return;
+      played.add(key);
+      host.command(command);
+    });
+    host.send({ type: 'START_GAME' });
+    const first = (await host.ownView()).view;
+    expect(first).toMatchObject({ kind: 'PLAYER', currentCall: { role: 'SEER' } });
+    expect((await host.ownView((view) => view.kind === 'GAME_END')).view).toMatchObject({
+      roles: expect.arrayContaining([expect.objectContaining({ status: 'DEAD' })]),
+    });
+    expect(host.messages.filter(({ type }) => type === 'REJECTED')).toEqual([]);
+    const db = new Database(databasePath, { readonly: true });
+    const rows = db.prepare('SELECT event_json FROM events ORDER BY id').all() as { event_json: string }[];
+    db.close();
+    let call: string | undefined;
+    let botConfirmed = false;
+    for (const { event_json } of rows) {
+      const { entry } = JSON.parse(event_json);
+      if (entry?.type === 'NIGHT_CALL_STARTED') call = entry.role;
+      if (entry?.type === 'WOLF_CONFIRM' && bots.has(entry.playerId)) {
+        expect(call).toBe('WEREWOLF');
+        botConfirmed = true;
+      }
+      expect(entry?.type ?? '').not.toMatch(/^NOISE/);
+    }
+    expect(botConfirmed).toBe(true);
+  });
+
+  test('opens online wolf chat only for the pack and only while the moderator calls it', async () => {
+    const running = await server();
+    const host = await create(running, 'ONLINE');
+    const clients = [host];
+    for (let index = 2; index <= 6; index++) clients.push(await joinRoom(running, host, index));
+    host.send({ type: 'UPDATE_SETTINGS', settings: {
+      ...defaultSettings(), roles: roleCounts({ WEREWOLF: 2, SEER: 1, WITCH: 1, VILLAGER: 2 }),
+      callMinSeconds: 0.07, callMaxSeconds: 2,
+    } });
+    host.send({ type: 'START_GAME' });
+    const byRole = async (role: LivingView['self']['role']) => {
+      const entries = await Promise.all(clients.map(async (client) => ({ client, view: (await client.ownView()).view })));
+      return entries.filter(({ view }) => view.kind === 'PLAYER' && view.self.role === role).map(({ client }) => client);
+    };
+    const [first, second] = await byRole('WEREWOLF');
+    const [seer] = await byRole('SEER');
+    const [villager] = await byRole('VILLAGER');
+    first!.send({ type: 'CHAT', text: 'Chưa tới lượt của Sói' });
+    await first!.next('REJECTED', ({ error }) => error === 'FORBIDDEN');
+    seer!.command({ type: 'SKIP_ABILITY', stepId: 'INSPECT' });
+    await first!.ownView((view) => view.kind === 'PLAYER' && view.currentCall?.role === 'WEREWOLF');
+    first!.send({ type: 'CHAT', text: 'Sói đang chọn mục tiêu' });
+    await second!.next('CHAT', ({ channel }) => channel === 'WOLF_PACK');
+    expect(villager!.messages.some(({ type }) => type === 'CHAT')).toBe(false);
+    for (const wolf of [first!, second!]) {
+      wolf.command({ type: 'WOLF_PICK', targetId: villager!.session.playerId });
+      wolf.command({ type: 'WOLF_CONFIRM' });
+    }
+    await first!.ownView((view) => view.kind === 'PLAYER' && view.currentCall?.role === 'WITCH');
+    const after = first!.messages.length;
+    first!.send({ type: 'CHAT', text: 'Đã hết lượt của Sói' });
+    await first!.next('REJECTED', ({ error }) => error === 'FORBIDDEN', after);
   });
 });

@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import Database from 'better-sqlite3';
 import type { GameEvent, GameState } from '@masoi/engine';
+import { defaultSettings } from '@masoi/shared';
 import type { GameSettings, PlayerId } from '@masoi/shared';
 
 export interface RoomSeat {
@@ -76,11 +77,13 @@ export class RoomStore {
     const rows = this.db.prepare('SELECT code, meta_json, state_json, updated_at FROM rooms').all() as {
       code: string; meta_json: string; state_json: string | null; updated_at: number;
     }[];
-    return rows.map((row) => ({
-      code: row.code, meta: JSON.parse(row.meta_json) as RoomMeta,
-      state: row.state_json === null ? null : JSON.parse(row.state_json) as GameState,
-      updatedAt: row.updated_at,
-    }));
+    return rows.map((row) => {
+      const meta = JSON.parse(row.meta_json) as RoomMeta;
+      const state = row.state_json === null ? null : JSON.parse(row.state_json) as GameState;
+      meta.settings = restoreSettings(meta.settings);
+      if (state) state.settings = restoreSettings(state.settings);
+      return { code: row.code, meta, state, updatedAt: row.updated_at };
+    });
   }
 
   save(data: RoomData, events: GameEvent[] = [], roomEvent?: RoomEvent): void {
@@ -94,4 +97,10 @@ export class RoomStore {
   close(): void {
     this.db.close();
   }
+}
+
+function restoreSettings(settings: GameSettings): GameSettings {
+  if (settings.playMode !== undefined) return settings;
+  // Earlier rooms were already using concurrent night actions and Noise.
+  return { ...defaultSettings(settings.ruleMode), ...settings, playMode: 'IN_PERSON' };
 }

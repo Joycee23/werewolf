@@ -6,7 +6,7 @@ import type {
   ChatChannel, ClientCommand, ClientMessage, Command, GameSettings, PlayerId, PlayerView, RejectCode, ServerMessage,
 } from '@masoi/shared';
 import { BotManager, botDecision, seededNumber } from './bots.js';
-import type { BotDelay } from './bots.js';
+import type { BotDelay, BotSchedule } from './bots.js';
 import { RoomStore } from './store.js';
 import type { RoomData, RoomMeta, RoomSeat } from './store.js';
 
@@ -110,7 +110,8 @@ export class RoomManager {
     await this.enqueue(binding.room, () => {
       const { room, playerId } = binding;
       if (room.peers.get(playerId) !== peer) return;
-      const deadline = room.data.state && pendingDeadline(room.data.state);
+      // The minimum call boundary wakes the sequencer without closing an unfinished call.
+      const deadline = room.data.state?.deadline ?? null;
       const expired = deadline !== null && this.time(room) >= deadline;
       if (!this.advanceClock(room)) return;
       if (message.type === 'COMMAND' && expired) {
@@ -425,7 +426,8 @@ export class RoomManager {
         if (!state.players.some((seat) => seat.id === id && seat.status === 'ALIVE')) return false;
         if (!isNight) return true;
         const view = viewFor(state, id);
-        return view.kind === 'PLAYER' && view.wolfTeammates !== undefined;
+        return view.kind === 'PLAYER' && view.wolfTeammates !== undefined
+          && (state.settings.playMode !== 'ONLINE' || view.currentCall?.role === 'WEREWOLF');
       });
       if (!audience.includes(playerId)) return reject(peer, 'FORBIDDEN', 'Bạn không thể trò chuyện vào ban đêm.');
     }
@@ -549,15 +551,15 @@ export class RoomManager {
     }, wait);
     room.timer.unref();
 
-    const actionable = new Map<PlayerId, number | undefined>();
+    const actionable = new Map<PlayerId, BotSchedule>();
     if (state && state.phase !== 'GAME_END') {
       meta.seats.forEach((seat, index) => {
         if (!seat.isBot) return;
         const action = this.botAction(room, viewFor(state, seat.id), seat.id, index);
-        if (action) actionable.set(seat.id, action.readyAt);
+        if (action) actionable.set(seat.id, action);
       });
     }
-    room.bots.sync(actionable, now, (id) => this.enqueue(room, () => this.runBot(room, id)).catch((error: unknown) => {
+    room.bots.sync(actionable, now, (id, callId) => this.enqueue(room, () => this.runBot(room, id, callId)).catch((error: unknown) => {
       room.bots.complete(id);
       this.onError(error);
     }));
@@ -570,6 +572,7 @@ export class RoomManager {
     const decide = botDecision(view, reveal);
     if (!decide) return undefined;
     const state = room.data.state!;
+    if (view.kind === 'PLAYER' && view.currentCall) return { decide, call: view.currentCall };
     if (reveal || view.kind !== 'PLAYER' || view.currentTask.kind !== 'DISCUSSION' || view.deadline === null) {
       return { decide };
     }
@@ -580,13 +583,18 @@ export class RoomManager {
       state.settings.discussionSeconds, humansReady) };
   }
 
-  private runBot(room: Room, id: PlayerId): void {
+  private runBot(room: Room, id: PlayerId, callId?: string): void {
     const active = this.advanceClock(room);
     room.bots.complete(id);
     if (!active || !room.data.state) return;
     const index = room.data.meta.seats.findIndex((seat) => seat.id === id && seat.isBot);
     if (index < 0) return;
-    const action = this.botAction(room, viewFor(room.data.state, id), id, index);
+    const view = viewFor(room.data.state, id);
+    if (callId !== (view.kind === 'PLAYER' ? view.currentCall?.callId : undefined)) {
+      this.schedule(room);
+      return;
+    }
+    const action = this.botAction(room, view, id, index);
     if (!action) return;
     if (action.readyAt !== undefined && action.readyAt > this.time(room)) {
       this.schedule(room);

@@ -96,7 +96,7 @@ function patchNode(current: Node, next: Node): void {
   if (current instanceof HTMLElement && next instanceof HTMLElement) {
     for (const property of eventProperties) Reflect.set(current, property, next[property]);
     if (current instanceof HTMLInputElement && next instanceof HTMLInputElement) {
-      if (next.type === 'checkbox' && current.checked !== next.checked) current.checked = next.checked;
+      if ((next.type === 'checkbox' || next.type === 'radio') && current.checked !== next.checked) current.checked = next.checked;
       if (current.value !== next.value) current.value = next.value;
     }
   }

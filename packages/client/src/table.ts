@@ -21,6 +21,13 @@ export interface TableState {
 }
 
 export function table(view: LivingView, seats: readonly PublicSeat[], ui: TableState): HTMLElement {
+  if (view.currentTask.kind === 'SLEEPING') {
+    return el('main', { class: 'page moderator-night' },
+      el('section', { class: 'night-caption', 'aria-labelledby': 'sleep-title' },
+        el('span', { class: 'night-moon' }, glyph('moon')),
+        el('h1', { id: 'sleep-title' }, 'Cả làng đang ngủ'),
+        el('p', { role: 'status' }, view.currentTask.caption)));
+  }
   const ring = tableSeats(view, seats, ui.command);
   const phase = el('header', { class: 'table-phase' },
     el('div', {}, el('p', { class: 'muted round-label' }, 'Vòng ' + view.round), el('h1', {}, phases[view.phase])),
@@ -30,7 +37,10 @@ export function table(view: LivingView, seats: readonly PublicSeat[], ui: TableS
   const votes = view.votes.slice(-3).reverse();
   return el('main', { class: 'page table' }, phase,
     el('div', { class: 'table-layout' },
-      el('div', { class: 'stack table-tasks', 'data-key': view.gameId + ':' + view.round + ':' + view.phase }, ...tasks(view, ui)),
+      el('div', { class: 'stack table-tasks', 'data-key': view.gameId + ':' + view.round + ':' + view.phase },
+        view.currentCall && el('div', { class: 'call-turn', role: 'status' },
+          el('strong', {}, 'Đến lượt bạn'), el('span', {}, view.currentCall.caption)),
+        ...tasks(view, ui)),
       el('div', { class: 'table-place', 'data-key': 'place' }, ring, roleCard(view, ui), rules,
         view.twinId || view.loverId || view.wolfTeammates?.length
           ? el('div', { class: 'relationships' },
@@ -107,6 +117,7 @@ function tasks(view: LivingView, ui: TableState): HTMLElement[] {
   const { currentTask: task } = view;
   const name = (id: string) => seatName(view.seats, id);
   switch (task.kind) {
+    case 'SLEEPING': return [];
     case 'WAITING': return [panel('Đang chờ', placeholder(task.message))];
     case 'DISCUSSION': {
       const ready = !task.canReady || task.readyCount === undefined ? null
@@ -115,21 +126,25 @@ function tasks(view: LivingView, ui: TableState): HTMLElement[] {
         () => ui.command({ type: 'READY_TO_VOTE' }), { class: 'primary', disabled: task.ready, 'data-focus': 'ready' }))];
     }
     case 'NIGHT': {
-      if (!task.noise.completed) {
-        const noise = panel('Bài tính ban đêm', el('div', { class: 'equation' },
-          task.noise.left + ' ' + (task.noise.operator === '-' ? '−' : '+') + ' ' + task.noise.right + ' = ?'),
-          el('div', { class: 'noise-options' }, ...task.noise.choices.map((answer) => button(String(answer),
+      if (task.noise && !task.noise.completed) {
+        const { noise } = task;
+        const card = panel('Bài tính ban đêm', el('div', { class: 'equation' },
+          noise.left + ' ' + (noise.operator === '-' ? '−' : '+') + ' ' + noise.right + ' = ?'),
+          el('div', { class: 'noise-options' }, ...noise.choices.map((answer) => button(String(answer),
             () => ui.command({ type: 'ANSWER_NOISE', answer }), { 'data-focus': 'noise:' + answer }))),
-          (task.noise.retries ?? 0) > 0 && el('p', { class: 'warning', role: 'status' }, 'Chưa đúng. Hãy thử lại.'),
+          (noise.retries ?? 0) > 0 && el('p', { class: 'warning', role: 'status' }, 'Chưa đúng. Hãy thử lại.'),
           requiredWarning());
-        noise.classList.add('parchment');
-        noise.dataset.key = 'noise';
-        if (ui.noiseShakes) noise.classList.add('shake');
-        return [noise];
+        card.classList.add('parchment');
+        card.dataset.key = 'noise';
+        if (ui.noiseShakes) card.classList.add('shake');
+        return [card];
+      }
+      if (view.currentCall?.role === 'TWINS' && view.twinId) {
+        return [panel('Sinh Đôi', el('p', {}, 'Người sinh đôi cùng bạn là ' + name(view.twinId) + '.'))];
       }
       const active = task.steps.filter((step) => step.kind !== 'DONE');
       return active.length ? active.map((step) => {
-        const ability = nightPanel(step, name, ui);
+        const ability = nightPanel(step, name, ui, view.currentCall?.endsAt !== undefined);
         ability.dataset.key = step.id;
         return ability;
       })
@@ -197,7 +212,7 @@ const abilityTitles = {
   DOPPELGANGER: 'Chọn người để nhân bản', VAMPIRE: 'Chọn mục tiêu của Ma Cà Rồng', CULT_LEADER: 'Kết nạp vào Giáo Phái',
 };
 
-function nightPanel(step: NightStepView, name: (id: string) => string, ui: TableState): HTMLElement {
+function nightPanel(step: NightStepView, name: (id: string) => string, ui: TableState, timedCall: boolean): HTMLElement {
   const draft = ui.drafts.get(step.id) ?? {};
   ui.drafts.set(step.id, draft);
   const use = (input: AbilityInput) => ui.command({ type: 'USE_ABILITY', stepId: step.id, input });
@@ -207,11 +222,11 @@ function nightPanel(step: NightStepView, name: (id: string) => string, ui: Table
     el('div', { class: 'actions' }, button(label, () => use(input), {
       disabled: !enabled, class: 'primary', 'data-focus': step.id + ':confirm',
     }), skip);
-  const required = 'optional' in step && !step.optional ? requiredWarning() : null;
+  const required = 'optional' in step && !step.optional && !timedCall ? requiredWarning() : null;
   switch (step.kind) {
-    case 'WAITING': return panel('Đang chờ', placeholder(step.message), step.required ? requiredWarning() : null);
+    case 'WAITING': return panel('Đang chờ', placeholder(step.message), step.required && !timedCall ? requiredWarning() : null);
     case 'DONE': return panel('Hoàn tất');
-    case 'WOLF_TARGET': return wolfPanel(step, draft, name, ui);
+    case 'WOLF_TARGET': return wolfPanel(step, draft, name, ui, timedCall);
     case 'BIG_BAD_WOLF': {
       const options = (['LEFT', 'RIGHT'] as const).filter((dir) => step.directions[dir] !== undefined);
       return panel('Đòn phụ của Sói Trùm', ...options.map((direction) =>
@@ -254,7 +269,10 @@ function nightPanel(step: NightStepView, name: (id: string) => string, ui: Table
   }
 }
 
-function wolfPanel(step: Extract<NightStepView, { kind: 'WOLF_TARGET' }>, draft: Draft, name: (id: string) => string, ui: TableState) {
+function wolfPanel(
+  step: Extract<NightStepView, { kind: 'WOLF_TARGET' }>, draft: Draft, name: (id: string) => string,
+  ui: TableState, timedCall: boolean,
+) {
   const { options, firstPick, selected, teammatePicks } = step;
   const valid = (id: string) => step.targets.includes(id);
   const primary = draft.primary && valid(draft.primary) ? draft.primary : selected;
@@ -275,7 +293,10 @@ function wolfPanel(step: Extract<NightStepView, { kind: 'WOLF_TARGET' }>, draft:
     } else submit(id);
   }, 'wolf-primary');
   const changed = draft.primary !== undefined || draft.extra !== undefined || draft.sacrifice !== undefined;
-  return panel('Bầy Sói chọn mục tiêu', requiredWarning(), picks,
+  const hint = timedCall
+    ? placeholder('Khi hết giờ, mục tiêu có nhiều lượt chọn nhất sẽ bị cắn. Hòa thì không cắn.')
+    : requiredWarning();
+  return panel('Bầy Sói chọn mục tiêu', hint, picks,
     options?.canSacrificeCub ? toggle('Hy sinh Sói Con', sacrifice, (checked) => {
       draft.sacrifice = checked;
       draft.extra = [];

@@ -1,15 +1,78 @@
-import type { NightStepView, PlayerCommand } from '@masoi/shared';
+import { ROLE_CATALOGUE, ROLE_IDS } from '@masoi/shared';
+import type { NightCallRole, NightCallView, NightStepView, PlayerCommand } from '@masoi/shared';
 import { buildNoise } from './noise.js';
 import { reject } from './reject.js';
+import { randomInt } from './rng.js';
 import { RoleRegistry } from './roles/registry.js';
 import { allWolfTargets, isPackMember, packOptions, packTargets, updatePack } from './roles/werewolf.js';
 import type { AbilityTask, DeathEvent, GameState, NightDependency, PlayerState } from './state.js';
 import { deadlineAt, livingPlayers, record, roleNotice } from './state.js';
 
+const FIRST_NIGHT_CALLS: readonly NightCallRole[] = ['CUPID', 'TWINS', 'DOPPELGANGER'];
+const NIGHT_CALLS: readonly NightCallRole[] = [
+  'BODYGUARD', 'SEER', 'WEREWOLF', 'WOLF_SEER', 'WITCH', 'VAMPIRE', 'CULT_LEADER',
+];
+
+function callOrder(state: GameState): NightCallRole[] {
+  // D-33/D-34: use public possibilities, including the entire Drunk pool.
+  // Copied roles are already covered here, and conversion joins the existing pack call.
+  const { roles, drunkPool } = state.settings;
+  const possible = new Set(ROLE_IDS.filter((role) => roles[role] > 0));
+  if (possible.has('DRUNK')) drunkPool.forEach((role) => possible.add(role));
+  if ([...possible].some((role) => ROLE_CATALOGUE[role].baseFaction === 'WEREWOLF')) {
+    possible.add('WEREWOLF');
+  }
+  const order = state.round === 1 ? [...FIRST_NIGHT_CALLS, ...NIGHT_CALLS] : NIGHT_CALLS;
+  return order.filter((role) => possible.has(role));
+}
+
+export function currentCallRole(state: GameState): NightCallRole | undefined {
+  const calls = state.phase === 'NIGHT' ? state.night?.calls : undefined;
+  return calls?.order[calls.index];
+}
+
+export function currentNightCall(state: GameState): NightCallView | undefined {
+  const role = currentCallRole(state);
+  if (!role) return undefined;
+  return {
+    callId: `${state.round}:${role}`,
+    role,
+    caption: `${ROLE_CATALOGUE[role].nameVi} đang thức dậy…`,
+    // Announce the same maximum window regardless of whether the call has any actors.
+    ...(state.deadline === null ? {} : { endsAt: state.deadline }),
+  };
+}
+
+function hasCallHolder(state: GameState, role: NightCallRole): boolean {
+  return livingPlayers(state).some((player) => role === 'WEREWOLF'
+    ? isPackMember(state, player) : player.effectiveRole === role);
+}
+
+function applyEmptyCallPadding(state: GameState): void {
+  const calls = state.night!.calls!;
+  if (calls.empty || hasCallHolder(state, currentCallRole(state)!)) return;
+  calls.empty = true;
+  const available = Math.floor(((state.deadline ?? Infinity) - calls.minEndsAt) / 1000);
+  calls.minEndsAt += randomInt(state.rng, Math.min(available, 4) + 1) * 1000;
+  if (!Number.isSafeInteger(calls.minEndsAt)) reject('INVALID_TIME', 'Thời điểm hết giờ không hợp lệ.');
+}
+
+function openNightCall(state: GameState): void {
+  const calls = state.night!.calls!;
+  const role = currentCallRole(state)!;
+  calls.callStartedAt = state.now;
+  calls.minEndsAt = deadlineAt(state, state.settings.callMinSeconds)!;
+  calls.empty = false;
+  state.deadline = deadlineAt(state, state.settings.callMaxSeconds);
+  applyEmptyCallPadding(state);
+  record(state, { kind: 'INTERNAL' }, 'NIGHT_CALL_STARTED', { role });
+}
+
 export function startNight(state: GameState): void {
   state.phase = 'NIGHT';
   state.round++;
-  state.deadline = deadlineAt(state, state.settings.nightTimeoutSeconds);
+  const online = state.settings.playMode === 'ONLINE';
+  state.deadline = online ? null : deadlineAt(state, state.settings.nightTimeoutSeconds);
   state.readyIds = [];
   state.vote = null;
   state.resolution = null;
@@ -22,7 +85,7 @@ export function startNight(state: GameState): void {
     RoleRegistry[player.effectiveRole]?.onNightStart?.(state, player);
   }
   state.night = {
-    noise: living.map((player) => buildNoise(state, player)),
+    noise: online ? [] : living.map((player) => buildNoise(state, player)),
     abilities: living.flatMap((player) => (RoleRegistry[player.effectiveRole]?.nightSteps?.(state, player) ?? [])
       .map((step) => ({ ...step, playerId: player.id, status: 'PENDING' }))),
     pack: {
@@ -34,6 +97,10 @@ export function startNight(state: GameState): void {
   record(state, { kind: 'PUBLIC' }, 'NIGHT_STARTED');
   record(state, { kind: 'INTERNAL' }, 'NIGHT_TASKS_BUILT', { tasks: structuredClone(state.night) });
   refreshNightTasks(state);
+  if (online) {
+    state.night.calls = { order: callOrder(state), index: 0, callStartedAt: state.now, minEndsAt: state.now, empty: false };
+    if (currentCallRole(state)) openNightCall(state);
+  }
 }
 
 function abilityNeeded(state: GameState, task: AbilityTask): boolean {
@@ -53,6 +120,15 @@ function abilityPending(state: GameState, task: AbilityTask): boolean {
   return task.status === 'PENDING' && (!!unmetDependency(state, task) || abilityNeeded(state, task));
 }
 
+function abilityCall(player: PlayerState, task: AbilityTask) {
+  return task.id === 'WOLF_SIDE' ? 'WEREWOLF' : player.effectiveRole;
+}
+
+function packCallClosed(state: GameState): boolean {
+  const calls = state.night!.calls;
+  return !!calls && calls.index > calls.order.indexOf('WEREWOLF');
+}
+
 export function refreshNightTasks(state: GameState): void {
   const { abilities } = state.night!;
   for (const task of abilities) {
@@ -61,9 +137,9 @@ export function refreshNightTasks(state: GameState): void {
       record(state, { kind: 'INTERNAL' }, 'ABILITY_CANCELLED', { playerId: task.playerId, stepId: task.id });
     }
   }
-  updatePack(state);
+  if (!packCallClosed(state)) updatePack(state);
   for (const task of abilities) {
-    if (task.status !== 'DONE') continue;
+    if (task.status !== 'DONE' || (task.id === 'WOLF_SIDE' && packCallClosed(state))) continue;
     const player = state.players.find(({ id }) => id === task.playerId)!;
     const valid = RoleRegistry[player.effectiveRole]?.abilityStillValid;
     if (player.status === 'ALIVE' && valid && !valid(state, player, task)) {
@@ -75,9 +151,11 @@ export function refreshNightTasks(state: GameState): void {
 }
 
 export function nightStepsFor(state: GameState, player: PlayerState): NightStepView[] {
-  const { pack, abilities } = state.night!;
+  const { pack, abilities, calls } = state.night!;
+  const role = currentCallRole(state);
   const views: NightStepView[] = [];
-  const selection = pack.selections.find(({ playerId }) => playerId === player.id);
+  const selection = !calls || role === 'WEREWOLF'
+    ? pack.selections.find(({ playerId }) => playerId === player.id) : undefined;
   if (selection) {
     const options = pack.finalized ? undefined : packOptions(state, selection);
     const firstPick = !pack.finalized && pack.selections.length > 1 ? firstPackPick(state) : undefined;
@@ -95,6 +173,7 @@ export function nightStepsFor(state: GameState, player: PlayerState): NightStepV
     });
   }
   for (const task of abilities.filter(({ playerId }) => playerId === player.id)) {
+    if (calls && abilityCall(player, task) !== role) continue;
     if (!abilityPending(state, task)) {
       views.push({ id: task.id, kind: 'DONE' });
       continue;
@@ -132,6 +211,9 @@ export function actOnAbility(
 ): void {
   const task = state.night!.abilities.find((task) => task.playerId === player.id && task.id === command.stepId);
   if (!task) reject('FORBIDDEN', 'Bạn không có thao tác này.');
+  if (state.night!.calls && abilityCall(player, task) !== currentCallRole(state)) {
+    reject('INVALID_PHASE', 'Chưa đến lượt gọi của vai này.');
+  }
   if (!abilityPending(state, task)) reject('ALREADY_COMPLETED', 'Bạn đã hoàn tất thao tác này.');
   const dependency = unmetDependency(state, task);
   if (dependency) reject('DEPENDENCY_PENDING', dependency.message);
@@ -158,11 +240,20 @@ export function updateNightAfterRemoval(state: GameState, player: PlayerState): 
   for (const ability of night.abilities) {
     if (ability.playerId === player.id && ability.status === 'PENDING') ability.status = 'CANCELLED';
   }
+  if (packCallClosed(state)) {
+    // D-28: a completed call never reopens. Cancel the pack attack if nobody in it remains.
+    night.pack.selections = night.pack.selections.filter(({ playerId }) => playerId !== player.id);
+    if (night.pack.selections.length === 0) {
+      night.pack.targets = [];
+      delete night.pack.sacrificeId;
+    }
+  }
   refreshNightTasks(state);
 }
 
 export function expireNight(state: GameState): void {
   const night = state.night!;
+  const role = currentCallRole(state);
   for (const task of night.noise) {
     if (!task.completed) {
       task.completed = true;
@@ -170,17 +261,33 @@ export function expireNight(state: GameState): void {
     }
   }
   for (const task of night.abilities) {
+    if (night.calls && abilityCall(state.players.find(({ id }) => id === task.playerId)!, task) !== role) continue;
     if (task.status === 'PENDING' && (!task.required || task.timeout === 'SKIP')) {
       task.status = 'SKIPPED';
       record(state, { kind: 'INTERNAL' }, 'ABILITY_TIMED_OUT', { playerId: task.playerId, stepId: task.id });
     }
   }
-  updatePack(state, true);
-  state.deadline = null;
+  if (!night.calls || role === 'WEREWOLF') updatePack(state, true);
+  if (!night.calls) state.deadline = null;
 }
 
-export function nightIsComplete(state: GameState): boolean {
-  const { pack, noise, abilities } = state.night!;
+/** Advances the moderator when possible and reports whether the night is ready to resolve. */
+export function advanceNight(state: GameState): boolean {
+  const { pack, noise, abilities, calls } = state.night!;
+  if (calls) {
+    const role = currentCallRole(state);
+    if (!role) return true;
+    applyEmptyCallPadding(state);
+    if (state.now < calls.minEndsAt || (role === 'WEREWOLF' && !pack.finalized)
+      || abilities.some((task) => abilityPending(state, task)
+        && abilityCall(state.players.find(({ id }) => id === task.playerId)!, task) === role)) return false;
+    calls.index++;
+    if (currentCallRole(state)) {
+      openNightCall(state);
+      return false;
+    }
+    return true;
+  }
   return pack.finalized && noise.every((task) => task.completed)
     && abilities.every((task) => !abilityPending(state, task));
 }

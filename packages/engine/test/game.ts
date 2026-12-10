@@ -20,7 +20,8 @@ export class Game {
   events: GameEvent[];
 
   constructor(counts: Partial<RoleCounts>, overrides: Partial<GameSettings> = {}, seed = 'lửa-trại') {
-    const settings = { ...defaultSettings(overrides.ruleMode), ...overrides, roles: roleCounts(counts) };
+    const settings: GameSettings = { ...defaultSettings(overrides.ruleMode), playMode: 'IN_PERSON',
+      ...overrides, roles: roleCounts(counts) };
     const seats = seatsFor(Object.values(settings.roles).reduce((total, count) => total + count, 0));
     ({ state: this.state, events: this.events } = unwrap(createGame({ gameId: 'trận-1', seed, settings, seats, now: 0 })));
   }

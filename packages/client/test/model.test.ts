@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultSettings } from '@masoi/shared';
 import type { LivingView, LobbyView, PlayerView } from '@masoi/shared';
 import { balanceLabel, countdown, screenFor, websocketAddress } from '../src/model.js';
+import { narrationLines, vietnameseVoice } from '../src/narration.js';
 
 const lobby: LobbyView = { code: 'ABC234', hostId: 'a', seats: [], settings: defaultSettings() };
 const living: LivingView = {
@@ -33,6 +34,48 @@ describe('server view mapping', () => {
   it('presents only the game-end fields the server provided', () => {
     const view: PlayerView = { kind: 'GAME_END', gameId: 'g', round: 1, checkpoint: 'B', roles: [], winners: [] };
     expect(screenFor(lobby, view)).toEqual({ kind: 'END', view });
+  });
+});
+
+describe('online moderator narration', () => {
+  const online: LivingView = {
+    ...living, playMode: 'ONLINE',
+    currentCall: { callId: '1:WEREWOLF', role: 'WEREWOLF', caption: 'Ma Sói đang thức dậy…' },
+    currentTask: { kind: 'SLEEPING', caption: 'Ma Sói đang thức dậy…' },
+    privateResults: [{ type: 'ROLE_NOTICE', round: 1, message: 'Tin riêng của bạn' }],
+  };
+
+  it('announces night and each changed public call once for sleeping players and actors', () => {
+    expect(narrationLines(undefined, online)).toEqual(['Màn đêm buông xuống, cả làng đi ngủ', 'Ma Sói đang thức dậy…']);
+    const actor: LivingView = { ...online, currentTask: { kind: 'NIGHT', steps: [] } };
+    expect(narrationLines(online, actor)).toEqual([]);
+    const witch: LivingView = {
+      ...actor, currentCall: { callId: '1:WITCH', role: 'WITCH', caption: 'Phù Thủy đang thức dậy…' },
+    };
+    expect(narrationLines(actor, witch)).toEqual(['Phù Thủy đang thức dậy…']);
+    expect(narrationLines(witch, { ...online, round: 2 })).toEqual([
+      'Màn đêm buông xuống, cả làng đi ngủ', 'Ma Sói đang thức dậy…',
+    ]);
+  });
+
+  it('announces public dawn after resolution without reading private results or death prompts', () => {
+    const resolving: LivingView = { ...online, currentCall: undefined };
+    expect(narrationLines(online, resolving)).toEqual([]);
+    expect(narrationLines(resolving, { ...online, phase: 'DAY_DISCUSSION', currentCall: undefined }))
+      .toEqual(['Trời sáng rồi, cả làng thức dậy']);
+    expect(narrationLines(resolving, { kind: 'GAME_END', gameId: online.gameId, round: 1, checkpoint: 'A',
+      roles: [], winners: [] })).toEqual(['Trời sáng rồi, cả làng thức dậy']);
+    expect(narrationLines(online, { kind: 'DEAD_SCREEN', shot: { targets: ['a'], deadline: 2 } })).toEqual([]);
+    expect(narrationLines(undefined, living)).toEqual([]);
+  });
+
+  it('prefers an exact Vietnamese voice and leaves fallback to the browser', () => {
+    const generic = { lang: 'vi' };
+    const vietnam = { lang: 'vi-VN' };
+    const english = { lang: 'en' };
+    expect(vietnameseVoice([english, generic, vietnam])).toBe(vietnam);
+    expect(vietnameseVoice([english, generic])).toBe(generic);
+    expect(vietnameseVoice([english])).toBeUndefined();
   });
 });
 

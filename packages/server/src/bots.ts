@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
-import type { AbilityInput, LivingView, NightStepView, PlayerCommand, PlayerId, PlayerView } from '@masoi/shared';
+import type { AbilityInput, LivingView, NightCallView, NightStepView, PlayerCommand, PlayerId, PlayerView } from '@masoi/shared';
 
 type Random = () => number;
 type Decision = (random: Random) => PlayerCommand;
 export type BotDelay = number | readonly [min: number, max: number];
+export type BotSchedule = { readyAt?: number; call?: NightCallView };
 
 export function seededNumber(seed: string, counter: number): number {
   return createHash('sha256').update(seed).update(':').update(String(counter)).digest().readUInt32BE() / 2 ** 32;
@@ -93,7 +94,7 @@ export function botDecision(view: PlayerView, revealMayor: boolean): Decision | 
   switch (task.kind) {
     case 'NIGHT': {
       const { noise } = task;
-      if (!noise.completed) {
+      if (noise && !noise.completed) {
         const answer = noise.operator === '+' ? noise.left + noise.right : noise.left - noise.right;
         return () => ({ type: 'ANSWER_NOISE', answer });
       }
@@ -120,12 +121,13 @@ export function botDecision(view: PlayerView, revealMayor: boolean): Decision | 
         type: 'SELECT_JUDGMENT', candidateId: next.candidateId, choice: random() < 0.6 ? 'DEATH' : 'LIFE',
       });
     }
-    case 'WAITING': return undefined;
+    case 'WAITING':
+    case 'SLEEPING': return undefined;
   }
 }
 
 export class BotManager {
-  private readonly timers = new Map<PlayerId, { timer: NodeJS.Timeout; readyAt?: number }>();
+  private readonly timers = new Map<PlayerId, { timer: NodeJS.Timeout; schedule: BotSchedule }>();
   private readonly pending = new Set<PlayerId>();
   private readonly minDelay: number;
   private readonly maxDelay: number;
@@ -142,23 +144,29 @@ export class BotManager {
     return humansReady ? start : start + Math.ceil(duration * fraction);
   }
 
-  sync(actionable: Map<PlayerId, number | undefined>, now: number, submit: (id: PlayerId) => Promise<void>): void {
-    for (const [id, { timer, readyAt }] of this.timers) {
-      if (actionable.has(id) && actionable.get(id) === readyAt) continue;
+  sync(actionable: Map<PlayerId, BotSchedule>, now: number, submit: (id: PlayerId, callId?: string) => Promise<void>): void {
+    for (const [id, { timer, schedule }] of this.timers) {
+      const next = actionable.get(id);
+      if (next && next.readyAt === schedule.readyAt && next.call?.callId === schedule.call?.callId) continue;
       clearTimeout(timer);
       this.timers.delete(id);
     }
-    for (const [id, readyAt] of actionable) {
+    for (const [id, schedule] of actionable) {
       if (this.timers.has(id) || this.pending.has(id)) continue;
-      const delay = readyAt === undefined
+      const { readyAt, call } = schedule;
+      let delay = readyAt === undefined
         ? this.minDelay + Math.floor(seededNumber(this.seed, this.delayCounter++) * (this.maxDelay - this.minDelay + 1))
         : Math.min(2 ** 31 - 1, Math.max(0, readyAt - now));
+      if (call?.endsAt !== undefined) {
+        // Leave time for the pack's pick, confirmation and any follow-up action.
+        delay = Math.min(delay, Math.max(0, Math.floor((call.endsAt - now) / 4)));
+      }
       const timer = setTimeout(() => {
         this.timers.delete(id);
         this.pending.add(id);
-        void submit(id);
+        void submit(id, call?.callId);
       }, delay);
-      this.timers.set(id, { timer, readyAt });
+      this.timers.set(id, { timer, schedule });
     }
   }
 

@@ -22,6 +22,8 @@ export const preferences = {
   set name(value: string) { write('name', value); },
   get address() { return read('address'); },
   set address(value: string | null) { write('address', value); },
+  get narration() { return read('narration') === 'on'; },
+  set narration(value: boolean) { write('narration', value ? 'on' : 'off'); },
 };
 
 export class Connection {

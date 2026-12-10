@@ -18,6 +18,7 @@ describe('catalogue, configuration and lobby presets', () => {
   it('provides the v3.1 defaults and independent settings', () => {
     expect(DEFAULT_SETTINGS).toMatchObject({
       ruleMode: 'V31', deathReveal: 'REVEAL', bodyguardScope: 'WEREWOLF_ONLY', witchKnowsVictim: true,
+      playMode: 'ONLINE', callMinSeconds: 6, callMaxSeconds: 45,
       wolfCubMode: 'NEXT_NIGHT', winnerMode: 'MULTIPLE', showHistory: true, discussionSeconds: 120,
       readyToVote: true, votingSeconds: 45, judgment: false, nightTimeoutSeconds: 90,
       drunkPool: ['WEREWOLF', 'VILLAGER'], bots: { difficulty: 'BASIC' }, chatEnabled: true,
@@ -29,7 +30,17 @@ describe('catalogue, configuration and lobby presets', () => {
   });
 
   it.each(V30_VOTING_DURATIONS)('accepts V30 voting duration %s and no night deadline', (votingSeconds) => {
+    expect(defaultSettings('V30').callMaxSeconds).toBeNull();
     expect(validateSettings({ ...defaultSettings('V30'), votingSeconds })).toEqual([]);
+  });
+
+  it('validates play mode and the ordered call timing settings', () => {
+    const fields = (settings: object) => validateSettings(settings).map(({ field }) => field);
+    expect(fields({ ...DEFAULT_SETTINGS, playMode: 'UNKNOWN', callMinSeconds: 0 })).toEqual(['playMode', 'callMinSeconds']);
+    expect(fields({ ...DEFAULT_SETTINGS, callMinSeconds: 12, callMaxSeconds: 11 })).toEqual(['callMaxSeconds']);
+    expect(fields({ ...DEFAULT_SETTINGS, callMaxSeconds: null })).toEqual(['callMaxSeconds']);
+    expect(fields({ ...defaultSettings('V30'), callMaxSeconds: 45 })).toEqual(['callMaxSeconds']);
+    expect(fields({ ...DEFAULT_SETTINGS, playMode: 'IN_PERSON', callMinSeconds: 3, callMaxSeconds: 3 })).toEqual([]);
   });
 
   it('rejects invalid mode options, values and role collections', () => {
