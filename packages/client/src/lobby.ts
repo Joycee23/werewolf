@@ -162,8 +162,16 @@ export function lobbyScreen(options: {
   const presets = host && el('div', { class: 'preset-actions' },
     selectField('Bộ vai gợi ý', String(size), presetOptions, (value) => options.setPresetSize(Number(value))),
     button('Áp dụng', () => send({ type: 'APPLY_PRESET', playerCount: size }), { disabled: busy || size < 4, 'data-focus': 'preset' }));
-  const rolePanel = panel('Bộ vai', selection,
-    issues.length ? el('ul', { class: 'warnings' }, ...issues.map((issue) => el('li', {}, issue))) : null, presets, roles);
+  const randomRoles = view.settings.roleMode !== 'CUSTOM';
+  const setRoleMode = (roleMode: 'RANDOM' | 'CUSTOM') => send({ type: 'UPDATE_SETTINGS', settings: { ...view.settings, roleMode } });
+  const modeSwitch = host && el('div', { class: 'role-mode', role: 'group', 'aria-label': 'Cách chọn bộ vai' },
+    button('Ngẫu nhiên', () => setRoleMode('RANDOM'), { 'aria-pressed': String(randomRoles), disabled: busy, 'data-focus': 'roles-random' }),
+    button('Tự chọn bộ vai', () => setRoleMode('CUSTOM'), { 'aria-pressed': String(!randomRoles), disabled: busy, 'data-focus': 'roles-custom' }));
+  const warnings = issues.length ? el('ul', { class: 'warnings' }, ...issues.map((issue) => el('li', {}, issue))) : null;
+  const rolePanel = randomRoles
+    ? panel('Bộ vai', modeSwitch, el('p', { class: 'muted' }, 'Khi bắt đầu, máy chủ tự rút ngẫu nhiên một bộ vai cân bằng cho '
+      + seats.length + ' người rồi chia ngẫu nhiên cho từng người. Không ai biết trước mình nhận vai gì.'), warnings)
+    : panel('Bộ vai', modeSwitch, selection, warnings, presets, roles);
   const settingsPanel = settingsForm && panel('Cài đặt phòng', settingsGroups(settingsForm.settings, settingsForm.openGroups,
     (key, value) => {
       settingsForm.settings[key] = value;
@@ -181,7 +189,7 @@ export function lobbyScreen(options: {
         const save = document.querySelector<HTMLButtonElement>('[data-focus="save-settings"]');
         if (save) save.disabled = busy;
       }
-    }), button('Lưu cài đặt', () => options.onSettingsSave({ ...settingsForm.settings, roles: view.settings.roles }),
+    }), button('Lưu cài đặt', () => options.onSettingsSave({ ...settingsForm.settings, roleMode: view.settings.roleMode, roles: view.settings.roles }),
     { disabled: !settingsForm.dirty || busy, 'data-focus': 'save-settings' }));
 
   return el('main', { class: 'lobby page' },

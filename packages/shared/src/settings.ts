@@ -8,12 +8,15 @@ export const PLAY_MODE_LABELS: Record<PlayMode, string> = {
   ONLINE: 'Chơi online — app làm quản trò, gọi từng vai',
   IN_PERSON: 'Ngồi chung một phòng — có bài tính che vai',
 };
+export type RoleMode = 'RANDOM' | 'CUSTOM';
 export type TieRule = 'ALL_LIVE' | 'ALL_DIE';
 export const V30_VOTING_DURATIONS = [60, 120, 180, 240, 300, null] as const;
 
 export interface GameSettings {
   ruleMode: RuleMode;
   playMode: PlayMode;
+  /** RANDOM: the server draws a balanced role set for the player count when the game starts. */
+  roleMode: RoleMode;
   callMinSeconds: number;
   callMaxSeconds: number | null;
   deathReveal: 'REVEAL' | 'NO_REVEAL';
@@ -40,6 +43,7 @@ export function defaultSettings(ruleMode: RuleMode = 'V31'): GameSettings {
   return {
     ruleMode,
     playMode: 'ONLINE',
+    roleMode: 'RANDOM',
     callMinSeconds: 6,
     callMaxSeconds: ruleMode === 'V31' ? 45 : null,
     deathReveal: 'REVEAL',
@@ -70,9 +74,10 @@ export interface SettingsIssue {
   message: string;
 }
 
-export function roleSetupIssues(roles: RoleCounts, playerCount: number): string[] {
+export function roleSetupIssues(roles: RoleCounts, playerCount: number, roleMode: RoleMode = 'CUSTOM'): string[] {
   const issues: string[] = [];
   if (playerCount < 4) issues.push('Cần ít nhất bốn người chơi.');
+  if (roleMode === 'RANDOM') return issues;
   if (!ROLE_IDS.some((role) => roles[role] > 0 && ROLE_CATALOGUE[role].baseFaction === 'WEREWOLF')) {
     issues.push('Cần ít nhất một vai thuộc phe Sói.');
   }
@@ -95,6 +100,7 @@ function positiveSeconds(value: unknown): boolean {
 const choices = {
   ruleMode: ['V31', 'V30'],
   playMode: ['ONLINE', 'IN_PERSON'],
+  roleMode: ['RANDOM', 'CUSTOM'],
   deathReveal: ['REVEAL', 'NO_REVEAL'],
   bodyguardScope: ['WEREWOLF_ONLY', 'ALL_ROLES'],
   wolfCubMode: ['NEXT_NIGHT', 'SAME_NIGHT_SACRIFICE'],

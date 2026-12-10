@@ -605,7 +605,7 @@ describe('Ma Sói server', () => {
       bots.add(view.seats.at(-1)!.id);
     }
     host.send({ type: 'UPDATE_SETTINGS', settings: {
-      ...defaultSettings(), roles: roleCounts({ WEREWOLF: 2, SEER: 1, VILLAGER: 3 }),
+      ...defaultSettings(), roleMode: 'CUSTOM', roles: roleCounts({ WEREWOLF: 2, SEER: 1, VILLAGER: 3 }),
       callMinSeconds: 0.06, callMaxSeconds: 0.38, discussionSeconds: 0.09, votingSeconds: 0.4,
     } });
     const played = new Set<string>();
@@ -653,7 +653,7 @@ describe('Ma Sói server', () => {
     const clients = [host];
     for (let index = 2; index <= 6; index++) clients.push(await joinRoom(running, host, index));
     host.send({ type: 'UPDATE_SETTINGS', settings: {
-      ...defaultSettings(), roles: roleCounts({ WEREWOLF: 2, SEER: 1, WITCH: 1, VILLAGER: 2 }),
+      ...defaultSettings(), roleMode: 'CUSTOM', roles: roleCounts({ WEREWOLF: 2, SEER: 1, WITCH: 1, VILLAGER: 2 }),
       callMinSeconds: 0.07, callMaxSeconds: 2,
     } });
     host.send({ type: 'START_GAME' });

@@ -410,3 +410,4 @@ time[data-deadline] { border-color: #dcae5580; }
 }
 .server-choice summary { min-height: 32px; padding: 4px 0; font-size: .82rem; color: var(--muted); font-weight: 500; }
 .server-choice[open] summary { margin-bottom: 6px; }
+.role-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }

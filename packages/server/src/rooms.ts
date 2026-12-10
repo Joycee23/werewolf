@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { applyCommand, createGame, pendingDeadline, tick, viewFor } from '@masoi/engine';
 import type { EngineResult, GameEvent, GameState } from '@masoi/engine';
-import { defaultSettings, MAX_ROOM_PLAYERS, presetFor, roleCounts, roleSetupIssues, ROOM_CODE_ALPHABET, validateSettings } from '@masoi/shared';
+import { defaultSettings, MAX_ROOM_PLAYERS, presetFor, randomRoleSet, roleCounts, roleSetupIssues, ROOM_CODE_ALPHABET, validateSettings } from '@masoi/shared';
 import type {
   ChatChannel, ClientCommand, ClientMessage, Command, GameSettings, IceServer, PlayerId, PlayerView, RejectCode, ServerMessage,
 } from '@masoi/shared';
@@ -336,11 +336,11 @@ export class RoomManager {
         return this.leave(room, target.id, 'KICKED');
       }
       case 'UPDATE_SETTINGS': return this.updateSettings(room, message.settings, peer);
-      case 'SET_ROLES': return this.updateSettings(room, { ...meta.settings, roles: roleCounts(message.roles) }, peer);
+      case 'SET_ROLES': return this.updateSettings(room, { ...meta.settings, roleMode: 'CUSTOM', roles: roleCounts(message.roles) }, peer);
       case 'APPLY_PRESET': {
         const roles = presetFor(message.playerCount ?? meta.seats.length);
         if (!roles) return reject(peer, 'INVALID_SETUP', 'Cần ít nhất bốn người để dùng bộ vai gợi ý.');
-        return this.updateSettings(room, { ...meta.settings, roles }, peer);
+        return this.updateSettings(room, { ...meta.settings, roleMode: 'CUSTOM', roles }, peer);
       }
     }
   }
@@ -353,9 +353,15 @@ export class RoomManager {
 
   private startGame(room: Room, meta: RoomMeta, peer: RoomPeer): void {
     const gameNumber = meta.gameNumber + 1;
+    const seed = gameNumber === 1 ? meta.seed : meta.seed + ':' + gameNumber;
+    let draw = 0;
+    // Random mode draws a fresh balanced role set for every game; the engine then deals it at random.
+    const settings = meta.settings.roleMode === 'RANDOM'
+      ? { ...meta.settings, roles: randomRoleSet(meta.seats.length, () => seededNumber(seed + ':roles', draw++)) }
+      : meta.settings;
     const result = createGame({
-      gameId: randomUUID(), seed: gameNumber === 1 ? meta.seed : meta.seed + ':' + gameNumber,
-      settings: meta.settings, now: this.time(room),
+      gameId: randomUUID(), seed,
+      settings, now: this.time(room),
       seats: meta.seats.map((seat) => ({
         id: seat.id, name: seat.name, isBot: seat.isBot, connected: seat.disconnectedAt === null,
       })),
@@ -530,7 +536,7 @@ export class RoomManager {
     if (!state) {
       const view = {
         code, hostId: meta.hostId, settings: meta.settings,
-        setupIssues: roleSetupIssues(meta.settings.roles, meta.seats.length),
+        setupIssues: roleSetupIssues(meta.settings.roles, meta.seats.length, meta.settings.roleMode),
         seats: meta.seats.map(({ id, name, isBot, disconnectedAt }, seat) => ({
           id, name, isBot, seat, connected: disconnectedAt === null,
         })),
