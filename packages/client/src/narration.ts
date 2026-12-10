@@ -4,8 +4,8 @@ const NIGHT_FALL = 'Màn đêm buông xuống, cả làng đi ngủ';
 const DAWN = 'Trời sáng rồi, cả làng thức dậy';
 
 export const VILLAGE_STORY = [
-  'Làng Sương Mù nép trong thung lũng thông.',
-  'Tối nào, dân làng cũng quây quần bên bếp lửa.',
+  'Làng Sương Mù nép dưới chân núi đá, giữa những thửa ruộng bậc thang.',
+  'Tối nào, dân làng cũng quây quần bên bếp lửa dưới gốc đa.',
   'Đêm qua, sói từ trên núi đã lần xuống tận hàng rào.',
   'Đêm nay, ai sẽ còn ngồi bên lửa khi trời sáng?',
 ];

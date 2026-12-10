@@ -283,7 +283,6 @@ export function landscape(ctx: Brush, w: number, h: number, light: Light, layer:
   ground(ctx, w, h, ridge, p.foreground);
   const size = Math.min(260, Math.max(130, h * .34));
   bambooClump(ctx, w * .03, h * ridge(.03) + 8, size, 1, p, 3);
-  bambooClump(ctx, w * .97, h * ridge(.97) + 8, size * .92, -1, p, 11);
   bananaPlant(ctx, w * .14, h * ridge(.14) + 10, size * .55, p, 5);
   bananaPlant(ctx, w * .88, h * ridge(.88) + 10, size * .5, p, 9);
 }
@@ -343,7 +342,7 @@ export function village(ctx: Brush, w: number, h: number, light: Light, houses: 
   ctx.bezierCurveTo(w * .46, h * .86, w * .84, h * .77, w * .56, h * .7);
   ctx.closePath();
   ctx.fill();
-  banyan(ctx, w * .36, h * (ridge(.36) + .02), Math.min(240, Math.max(120, h * .3)), p);
+  banyan(ctx, w * .9, h * (ridge(.9) + .03), Math.min(220, Math.max(110, h * .27)), p);
   for (const house of houses) stiltHouse(ctx, house, p);
 }
 
