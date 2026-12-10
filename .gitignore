@@ -5,3 +5,4 @@ release/
 .data/
 coverage/
 .DS_Store
+.codex-logs/

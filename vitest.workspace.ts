@@ -1,0 +1,18 @@
+import type { TestProjectConfiguration } from 'vitest/config';
+
+export default [
+  {
+    extends: true,
+    test: {
+      name: 'shared',
+      include: ['packages/shared/test/**/*.test.ts'],
+    },
+  },
+  {
+    extends: true,
+    test: {
+      name: 'engine',
+      include: ['packages/engine/test/**/*.test.ts'],
+    },
+  },
+] satisfies TestProjectConfiguration[];
