@@ -43,11 +43,15 @@ const scene = new VillageScene(document.querySelector<HTMLCanvasElement>('#villa
 const speech = 'SpeechSynthesisUtterance' in window ? window.speechSynthesis : undefined;
 let narrationEnabled = preferences.narration;
 
+// The public server the installers connect to unless a player picks another one.
+const HOSTED_SERVER = '';
 const defaultAddress = location.protocol === 'file:'
-  ? (import.meta.env.MASOI_SERVER_URL?.trim() || 'http://localhost:8787')
+  ? (import.meta.env.MASOI_SERVER_URL?.trim() || HOSTED_SERVER || 'http://localhost:8787')
   : (import.meta.env.VITE_SERVER_URL || location.origin + (import.meta.env.DEV ? '/socket' : ''));
 let name = preferences.name;
-let address = preferences.address ?? defaultAddress;
+// An address saved by an older build that pointed at this machine gives way to the hosted server.
+let address = preferences.address && !(HOSTED_SERVER && /^https?:\/\/localhost:8787\/?$/.test(preferences.address))
+  ? preferences.address : defaultAddress;
 let codeInput = '';
 let connectionStatus: Status = 'OFFLINE';
 let roomCode = '';
@@ -461,7 +465,9 @@ function home(): HTMLElement {
   };
   const form = el('form', { class: 'home-form' },
     el('label', { class: 'field' }, 'Tên của bạn', nameInput),
-    el('label', { class: 'field' }, 'Địa chỉ máy chủ', addressInput),
+    el('details', { class: 'server-choice', open: address !== defaultAddress },
+      el('summary', {}, 'Máy chủ khác'),
+      el('label', { class: 'field' }, 'Địa chỉ máy chủ', addressInput)),
     el('button', { type: 'submit', value: 'create', class: 'primary home-create', 'data-focus': 'create' }, 'Tạo phòng', glyph('arrow')),
     el('div', { class: 'join-form' }, el('label', { class: 'field' }, 'Mã phòng', code),
       el('button', { type: 'submit', value: 'join', 'data-focus': 'join' }, 'Vào phòng')));

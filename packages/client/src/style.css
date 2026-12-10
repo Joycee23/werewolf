@@ -408,3 +408,5 @@ time[data-deadline] { border-color: #dcae5580; }
   .table-seat .avatar { width: 60px; height: 74px; }
   .table-seat .avatar-revealed { width: 54px; height: 65px; }
 }
+.server-choice summary { min-height: 32px; padding: 4px 0; font-size: .82rem; color: var(--muted); font-weight: 500; }
+.server-choice[open] summary { margin-bottom: 6px; }
